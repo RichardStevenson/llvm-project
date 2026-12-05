@@ -45,6 +45,11 @@ for name, body, size in (
     TYPES[name] = ('struct %s { %s };' % (name, body), 'struct ' + name, size)
 TYPES['PK'] = ('struct PK { char c; int i; } __attribute__((packed));',
                'struct PK', 5)
+TYPES['E0'] = ('struct E0 { };', 'struct E0', 0)
+TYPES['CF'] = (None, '_Complex float', 8)
+TYPES['CD'] = (None, '_Complex double', 16)
+TYPES['CN'] = (None, '_Complex int', 8)
+TYPES['CS'] = (None, '_Complex short', 4)
 TYPES['U1'] = ('union U1 { int i; char c; };', 'union U1', 4)
 TYPES['U2'] = ('union U2 { long long l; char c; };', 'union U2', 8)
 
@@ -57,6 +62,7 @@ i i i i i L|i i i i i LL|i i i i i D|i C5|i C9 i|C1 C1|H3 i|CI i|F i|D i
 i F2|i i L|i L i|L L L L|i ILLI|i LL2|i i LL2|i i i LL2|i i i i i LL2|W3 L
 W1 W1 W1|i i i i i i L|i i i i i i i L|i PK i|i BF|P W3 P|i U2|i i i i i U2
 W1 W3 W1 W3|i W5 W3|W12 i|i W12 i|i i i i i i i W3 i
+i E0 i|E0 i|E0 W2|CF|i CF i|i CD i|CN i|i CN|i CS i|i i i i i CF|i i i i i CD
 '''.replace('\n', '|').split('|') if s.strip()]
 
 DUMP_WORDS = 30

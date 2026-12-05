@@ -1,4 +1,4 @@
-//===-- sb.c - KNOWN FAILURE: a five-word struct passed by value ---===//
+//===-- sb.c - a five-word struct across the register boundary ---===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
