@@ -45,6 +45,12 @@ def MetagBrCC : SDNode<"MetagISD::BR_CC", SDT_MetagBrCC,
                        [SDNPHasChain, SDNPInGlue]>;
 def MetagSelectCC : SDNode<"MetagISD::SELECT_CC", SDT_MetagSelectCC,
                            [SDNPInGlue]>;
+def SDT_MetagSetRpt : SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>;
+def SDT_MetagBrRpt : SDTypeProfile<0, 1, [SDTCisVT<0, OtherVT>]>;
+def MetagSetRpt : SDNode<"MetagISD::SETRPT", SDT_MetagSetRpt,
+                         [SDNPHasChain, SDNPSideEffect]>;
+def MetagBrRpt : SDNode<"MetagISD::BRRPT", SDT_MetagBrRpt, [SDNPHasChain]>;
+def MetagBrRptZ : SDNode<"MetagISD::BRRPTZ", SDT_MetagBrRpt, [SDNPHasChain]>;
 
 //===----------------------------------------------------------------------===//
 // Operands and immediates
@@ -370,6 +376,23 @@ def Bcc : MInst<(outs), (ins brtarget:$dst, ccop:$cc), "B$cc\t$dst",
 
 let isBarrier = 1, isIndirectBranch = 1 in
 def BRIND : MInst<(outs), (ins DR:$r), "MOV\tPC, $r", [(brind DR:$r)]>;
+}
+
+// The hardware loop.  TXRPT holds the number of turns still to come after
+// the current one; BR branches and counts it down while it is not zero, and
+// falls through when it is zero.  BRRPTZ is the reverse (branch when the
+// loop is done), written as BR around an unconditional branch.
+let hasSideEffects = 1, Defs = [TXRPT] in
+def SETRPT : MInst<(outs), (ins DR:$n), "MOV\tTXRPT, $n",
+                   [(MetagSetRpt DR:$n)]>;
+
+let isBranch = 1, isTerminator = 1, Uses = [TXRPT], Defs = [TXRPT] in {
+def BRRPT : MInst<(outs), (ins brtarget:$dst), "BR\t$dst",
+                  [(MetagBrRpt bb:$dst)]>;
+def BRRPTZ : MInst<(outs), (ins brtarget:$dst), "BR\t1f\n\tB\t$dst\n1:",
+                   [(MetagBrRptZ bb:$dst)]> {
+  let Size = 8;
+}
 }
 
 // Becomes a conditional branch around a copy.

@@ -12,21 +12,21 @@
 ; CHECK-LABEL: _mul32:
 ; CHECK:       CMP{{[[:space:]]+}}D1Ar1, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB0_1
-; CHECK:       MOV{{[[:space:]]+}}D0Ar2, #1
-; CHECK-NEXT:  NEG{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  MOVT{{[[:space:]]+}}D1Re0, #40503
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #31153
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar1, #1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #1
+; CHECK-NEXT:  MOVT{{[[:space:]]+}}D0Re0, #40503
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #31153
 ; CHECK-NEXT: .LBB0_3:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar4, D0Ar2
-; CHECK-NEXT:  MULD{{[[:space:]]+}}D0Ar2, D0Ar4, D1Re0
+; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Re0
+; CHECK-NEXT:  MULD{{[[:space:]]+}}D1Re0, D0Ar2, D0Re0
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #1
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0Ar2, D1Ar1
-; CHECK-NEXT:  ADDS{{[[:space:]]+}}D0Re0, D0Re0, #1
-; CHECK-NEXT:  BNE{{[[:space:]]+}}.LBB0_3
-; CHECK:       MOVT{{[[:space:]]+}}D1Re0, #40503
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #31153
-; CHECK-NEXT:  MULD{{[[:space:]]+}}D1Re0, D0Ar4, D1Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D1Re0, D0Re0
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, D1Ar1
+; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB0_3
+; CHECK:       MOVT{{[[:space:]]+}}D0Re0, #40503
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #31153
+; CHECK-NEXT:  MULD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 ; CHECK-NEXT: .LBB0_1:
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1

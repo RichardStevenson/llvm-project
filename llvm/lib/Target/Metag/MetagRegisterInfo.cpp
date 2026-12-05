@@ -56,6 +56,7 @@ BitVector MetagRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(Metag::A1_2);
   Reserved.set(Metag::A1_3);
   Reserved.set(Metag::PC);
+  Reserved.set(Metag::TXRPT);
   return Reserved;
 }
 

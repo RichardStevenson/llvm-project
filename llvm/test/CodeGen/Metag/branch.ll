@@ -43,13 +43,14 @@ define i32 @iszero(i32 %a) {
   ret i32 %r
 }
 ; CHECK-LABEL: _count:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, #0
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar1, #1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #0
 ; CHECK-NEXT: .LBB3_1:
 ; CHECK:       ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Ar1, D1Re0
-; CHECK-NEXT:  BNE{{[[:space:]]+}}.LBB3_1
+; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB3_1
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @count(i32 %n) {
 entry:

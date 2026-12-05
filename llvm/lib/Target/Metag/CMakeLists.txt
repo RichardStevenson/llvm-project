@@ -30,6 +30,7 @@ add_llvm_target(MetagCodeGen
   MetagSelectionDAGInfo.cpp
   MetagSubtarget.cpp
   MetagTargetMachine.cpp
+  MetagTargetTransformInfo.cpp
 
   LINK_COMPONENTS
   Analysis
@@ -44,6 +45,7 @@ add_llvm_target(MetagCodeGen
   Support
   Target
   TargetParser
+  TransformUtils
 
   ADD_TO_COMPONENT
   Metag

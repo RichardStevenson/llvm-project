@@ -38,6 +38,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/ValueTypes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <climits>
 
@@ -113,6 +114,103 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   // Switches become compare-and-branch chains.
   setMinimumJumpTableEntries(INT_MAX);
   setMaxAtomicSizeInBitsSupported(0);
+
+  // The hardware loop's intrinsics, before they are legalised.
+  setTargetDAGCombine({ISD::BRCOND, ISD::BR_CC, ISD::INTRINSIC_VOID});
+}
+
+//===----------------------------------------------------------------------===//
+// Hardware loop
+//===----------------------------------------------------------------------===//
+
+// The HardwareLoops pass sets the number of turns in the preheader
+// (set.loop.iterations) and branches on loop.decrement at the exit.  The
+// first becomes a write of TXRPT with one less (BR counts the turns after
+// the current one), the second BR, which tests and counts down in one.
+static bool isLoopDecrement(SDValue V) {
+  return V.getOpcode() == ISD::INTRINSIC_W_CHAIN &&
+         V.getConstantOperandVal(1) == Intrinsic::loop_decrement;
+}
+
+// Cond, or Cond compared with 0 or 1 or inverted, any number of times: the
+// decrement under it, with Done toggled for each inversion.
+static SDValue peelLoopDecrement(SDValue Cond, bool &Done) {
+  for (;;) {
+    if (isLoopDecrement(Cond))
+      return Cond;
+    if (Cond.getOpcode() == ISD::XOR && isOneConstant(Cond.getOperand(1))) {
+      Done = !Done;
+      Cond = Cond.getOperand(0);
+      continue;
+    }
+    if (Cond.getOpcode() == ISD::SETCC) {
+      ISD::CondCode CC = cast<CondCodeSDNode>(Cond.getOperand(2))->get();
+      SDValue RHS = Cond.getOperand(1);
+      if ((CC != ISD::SETEQ && CC != ISD::SETNE) ||
+          (!isNullConstant(RHS) && !isOneConstant(RHS)))
+        return SDValue();
+      // (eq x, 0) and (ne x, 1) are "not x".
+      if ((CC == ISD::SETEQ) == isNullConstant(RHS))
+        Done = !Done;
+      Cond = Cond.getOperand(0);
+      continue;
+    }
+    return SDValue();
+  }
+}
+
+// A branch to Dest when the loop goes on (or, Done, when it has ended).
+static SDValue emitLoopBranch(SDValue Chain, SDValue Dec, bool Done,
+                              SDValue Dest, const SDLoc &DL,
+                              SelectionDAG &DAG) {
+  // The intrinsic itself is not selected: its chain goes to its users.
+  DAG.ReplaceAllUsesOfValueWith(Dec.getValue(1), Dec.getOperand(0));
+  if (Chain == Dec.getValue(1))
+    Chain = Dec.getOperand(0);
+  return DAG.getNode(Done ? MetagISD::BRRPTZ : MetagISD::BRRPT, DL,
+                     MVT::Other, Chain, Dest);
+}
+
+SDValue MetagTargetLowering::PerformDAGCombine(SDNode *N,
+                                               DAGCombinerInfo &DCI) const {
+  SelectionDAG &DAG = DCI.DAG;
+  SDLoc DL(N);
+  switch (N->getOpcode()) {
+  default:
+    break;
+  case ISD::INTRINSIC_VOID: {
+    if (N->getConstantOperandVal(1) != Intrinsic::set_loop_iterations ||
+        N->getOperand(2).getValueType() != MVT::i32)
+      break;
+    SDValue Turns = DAG.getNode(ISD::ADD, DL, MVT::i32, N->getOperand(2),
+                                DAG.getAllOnesConstant(DL, MVT::i32));
+    return DAG.getNode(MetagISD::SETRPT, DL, MVT::Other, N->getOperand(0),
+                       Turns);
+  }
+  case ISD::BRCOND: {
+    bool Done = false;
+    SDValue Dec = peelLoopDecrement(N->getOperand(1), Done);
+    if (!Dec)
+      break;
+    return emitLoopBranch(N->getOperand(0), Dec, Done, N->getOperand(2), DL,
+                          DAG);
+  }
+  case ISD::BR_CC: {
+    ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(1))->get();
+    SDValue RHS = N->getOperand(3);
+    if ((CC != ISD::SETEQ && CC != ISD::SETNE) ||
+        (!isNullConstant(RHS) && !isOneConstant(RHS)))
+      break;
+    // (eq x, 0) and (ne x, 1) branch when the loop is done.
+    bool Done = (CC == ISD::SETEQ) == isNullConstant(RHS);
+    SDValue Dec = peelLoopDecrement(N->getOperand(2), Done);
+    if (!Dec)
+      break;
+    return emitLoopBranch(N->getOperand(0), Dec, Done, N->getOperand(4), DL,
+                          DAG);
+  }
+  }
+  return SDValue();
 }
 
 SDValue MetagTargetLowering::LowerOperation(SDValue Op,

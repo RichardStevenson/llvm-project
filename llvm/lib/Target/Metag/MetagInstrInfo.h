@@ -16,6 +16,13 @@
 #include "MetagGenInstrInfo.inc"
 
 namespace llvm {
+
+namespace MetagCC {
+// Branch conditions of the hardware loop, beyond the flag conditions:
+// BRRPT (go on while TXRPT is not zero) and BRRPTZ (the loop is done).
+enum : int64_t { RPT = 64, RPTZ = 65 };
+} // namespace MetagCC
+
 class MetagSubtarget;
 
 class MetagInstrInfo : public MetagGenInstrInfo {

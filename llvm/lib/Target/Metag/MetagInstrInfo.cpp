@@ -173,10 +173,16 @@ unsigned MetagInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
 bool MetagInstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
   assert(Cond.size() == 1 && "invalid branch condition");
-  MetagCC::CondCode CC;
+  int64_t CC;
   switch (Cond[0].getImm()) {
   default:
     llvm_unreachable("invalid branch condition");
+  case MetagCC::RPT:
+    CC = MetagCC::RPTZ;
+    break;
+  case MetagCC::RPTZ:
+    CC = MetagCC::RPT;
+    break;
   case MetagCC::EQ:
     CC = MetagCC::NE;
     break;
@@ -255,8 +261,15 @@ bool MetagInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
       continue;
     }
 
-    assert(I->getOpcode() == Metag::Bcc && "invalid conditional branch");
-    int64_t BranchCode = I->getOperand(1).getImm();
+    int64_t BranchCode;
+    if (I->getOpcode() == Metag::BRRPT)
+      BranchCode = MetagCC::RPT;
+    else if (I->getOpcode() == Metag::BRRPTZ)
+      BranchCode = MetagCC::RPTZ;
+    else {
+      assert(I->getOpcode() == Metag::Bcc && "invalid conditional branch");
+      BranchCode = I->getOperand(1).getImm();
+    }
 
     // The first conditional branch seen.
     if (Cond.empty()) {
@@ -287,7 +300,8 @@ unsigned MetagInstrInfo::removeBranch(MachineBasicBlock &MBB,
     --I;
     if (I->isDebugInstr())
       continue;
-    if (I->getOpcode() != Metag::B && I->getOpcode() != Metag::Bcc)
+    if (I->getOpcode() != Metag::B && I->getOpcode() != Metag::Bcc &&
+        I->getOpcode() != Metag::BRRPT && I->getOpcode() != Metag::BRRPTZ)
       break;
     I->eraseFromParent();
     I = MBB.end();
@@ -313,7 +327,12 @@ unsigned MetagInstrInfo::insertBranch(MachineBasicBlock &MBB,
   }
 
   unsigned Count = 0;
-  BuildMI(&MBB, DL, get(Metag::Bcc)).addMBB(TBB).addImm(Cond[0].getImm());
+  if (Cond[0].getImm() == MetagCC::RPT)
+    BuildMI(&MBB, DL, get(Metag::BRRPT)).addMBB(TBB);
+  else if (Cond[0].getImm() == MetagCC::RPTZ)
+    BuildMI(&MBB, DL, get(Metag::BRRPTZ)).addMBB(TBB);
+  else
+    BuildMI(&MBB, DL, get(Metag::Bcc)).addMBB(TBB).addImm(Cond[0].getImm());
   ++Count;
   if (FBB) {
     BuildMI(&MBB, DL, get(Metag::B)).addMBB(FBB);

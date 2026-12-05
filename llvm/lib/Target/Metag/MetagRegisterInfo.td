@@ -53,6 +53,9 @@ def A1_3  : MetagReg<51, "A1.3">;
 def PC : MetagReg<64, "PC">;
 // Condition flags, as one register for liveness.
 def CC : MetagReg<65, "CC">;
+// Hardware loop counter (a control register): BR branches while it is not
+// zero and counts it down.
+def TXRPT : MetagReg<66, "TXRPT">;
 
 // The D0 unit: operands of the forms that need one unit.
 def GPR : RegisterClass<"Metag", [i32], 32,

@@ -9,6 +9,7 @@
 #include "MetagTargetMachine.h"
 #include "Metag.h"
 #include "MetagMachineFunctionInfo.h"
+#include "MetagTargetTransformInfo.h"
 #include "TargetInfo/MetagTargetInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -57,6 +58,7 @@ public:
     return getTM<MetagTargetMachine>();
   }
 
+  bool addPreISel() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
 };
@@ -71,6 +73,18 @@ MachineFunctionInfo *MetagTargetMachine::createMachineFunctionInfo(
     const TargetSubtargetInfo *STI) const {
   return MetagMachineFunctionInfo::create<MetagMachineFunctionInfo>(Allocator,
                                                                     F, STI);
+}
+
+TargetTransformInfo
+MetagTargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<MetagTTIImpl>(this, F));
+}
+
+// Counted loops without calls count in TXRPT (MetagTTIImpl decides which).
+bool MetagPassConfig::addPreISel() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createHardwareLoopsLegacyPass());
+  return false;
 }
 
 bool MetagPassConfig::addInstSelector() {
