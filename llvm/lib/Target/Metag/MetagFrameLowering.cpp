@@ -26,12 +26,14 @@
 // The callee-saved registers are saved as 64-bit pairs, D0.n with D1.n
 // (D1RtP is D1.4 and goes with D0FrT), eight bytes a pair, at the bottom of
 // the frame: one SETL or MSETL at A0StP pushes them all and raises A0StP
-// past them.  This backend never uses D1.5 to D1.7, so their halves hold
-// nothing of interest, but one instruction for all is smaller than a store
-// each.  They come back either by popping pair by pair or with one MGETL
-// from a scratch register, whichever is fewer instructions.  A function
-// that is variadic (its unnamed register arguments lie at the bottom of the
-// frame) or has a frame pointer stores them one by one instead.
+// past them.  A half the function does not use is pushed as it is (marked
+// undef) and popped back unchanged (marked dead), since one instruction for
+// the pair is no bigger than one for a word, and the allocator takes the
+// callee-saved registers in pairs.  They come back either by popping pair
+// by pair or with one MGETL from a scratch register, whichever is fewer
+// instructions.  A function that is variadic (its unnamed register
+// arguments lie at the bottom of the frame) or has a frame pointer stores
+// them one by one instead.
 //
 // A function that allocates stack space of a size known only at run time
 // (alloca, a variable-length array) keeps the entry value of A0StP in the
