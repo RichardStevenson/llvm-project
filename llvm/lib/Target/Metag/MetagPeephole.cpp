@@ -6,11 +6,13 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Instruction selection here works in the D0 unit only and knows one way to
-// test a value (CMP) and one way to choose between two (a branch around a
-// copy).  This pass runs on the finished code of a function, when every
-// register is a real one and the blocks are in their final order, and makes
-// three rewrites, each of which removes an instruction:
+// Instruction selection knows one way to test a value (CMP) and one way to
+// choose between two (a branch around a copy), and the register allocator
+// leaves copies where a value is made in one register for another (an
+// argument register, mostly).  This pass runs on the finished code of a
+// function, when every register is a real one and the blocks are in their
+// final order, and makes three rewrites, each of which removes an
+// instruction:
 //
 // 1. Flags from the operation itself.  An operation whose result is compared
 //    with zero, where only "equal" and "not equal" are then asked, becomes
@@ -22,11 +24,11 @@
 //    load, when the register already holds a constant that differs by at
 //    most 255, it becomes a conditional ADD or SUB.
 //
-// 3. Destinations in the D1 unit.  A value that is made in a D0 register
-//    only to be copied to another register (an argument in D1Ar1, D1Ar3 or
-//    D1Ar5, mostly) is made in that register, where the instruction that
-//    makes it allows that, and the copy goes.  A copy of a 16-bit constant
-//    becomes a load of the constant, whatever else reads the first one.
+// 3. Results made where they are wanted.  A value that is made in one data
+//    register only to be copied to another (an argument register, mostly)
+//    is made in that register, where the instruction that makes it allows
+//    the unit, and the copy goes.  A copy of a 16-bit constant becomes a
+//    load of the constant, whatever else reads the first one.
 //
 // Everything is decided within one block (rewrite 2 looks at a block and the
 // two that follow it), from the instructions themselves and the lists of
@@ -129,9 +131,7 @@ bool MetagPeephole::deadAfter(MachineBasicBlock &MBB,
   return true;
 }
 
-static bool isData(Register Reg) {
-  return Metag::GPRRegClass.contains(Reg) || Metag::D1RRegClass.contains(Reg);
-}
+static bool isData(Register Reg) { return Metag::DRRegClass.contains(Reg); }
 
 static MetagCC::CondCode opposite(int64_t CC) {
   switch (CC) {
@@ -353,7 +353,7 @@ bool MetagPeephole::makeConditional(MachineBasicBlock &A) {
   } else if (X.getOpcode() == Metag::MOVri) {
     // The register must hold a known constant when the branch is reached.
     Register Dst = X.getOperand(0).getReg();
-    if (!X.getOperand(1).isImm() || !Metag::GPRRegClass.contains(Dst))
+    if (!X.getOperand(1).isImm() || !isData(Dst))
       return false;
     MachineInstr *Before = nullptr;
     for (MachineBasicBlock::iterator J = Br.getIterator(); J != A.begin();) {
@@ -396,13 +396,15 @@ struct Retarget {
 };
 } // end anonymous namespace
 
-// How an instruction whose result is in a D0 register can put it in To.
+// How an instruction whose result is in a data register can put it in To,
+// another data register.
 static Retarget retarget(unsigned Opcode, Register To) {
   bool D0 = Metag::GPRRegClass.contains(To);
   switch (Opcode) {
   default:
     return {};
-  // Any unit.
+  // Any unit: the result register is free of the sources' units, or the
+  // instruction has no register source.
   case Metag::MOVrr:
   case Metag::GETD:
   case Metag::SUBsp:
@@ -411,34 +413,11 @@ static Retarget retarget(unsigned Opcode, Register To) {
   case Metag::MOVThx:
   case Metag::GETWx:
   case Metag::GETBx:
-    return {Opcode, false};
-  case Metag::ADDxi:
-  case Metag::SUBxi:
-  case Metag::ADDlox:
-    return {Opcode, true};
-  // Forms selected for the D0 unit that have a twin for any unit.
   case Metag::MOVri:
-    return {D0 ? Opcode : unsigned(Metag::MOVxi), false};
   case Metag::MOVTri:
-    return {D0 ? Opcode : unsigned(Metag::MOVTxi), false};
   case Metag::MOVThi:
-    return {D0 ? Opcode : unsigned(Metag::MOVThx), false};
   case Metag::GETW:
-    return {D0 ? Opcode : unsigned(Metag::GETWx), false};
   case Metag::GETB:
-    return {D0 ? Opcode : unsigned(Metag::GETBx), false};
-  case Metag::ADDlo:
-    return {D0 ? Opcode : unsigned(Metag::ADDlox), true};
-  case Metag::ADDri:
-    return {D0 ? Opcode : unsigned(Metag::ADDxi), true};
-  case Metag::SUBri:
-    return {D0 ? Opcode : unsigned(Metag::SUBxi), true};
-  // D0 only.
-  case Metag::ANDri:
-  case Metag::ORri:
-  case Metag::XORri:
-  case Metag::MULDri:
-    return {D0 ? Opcode : 0u, true};
   case Metag::ADDrr:
   case Metag::SUBrr:
   case Metag::ANDrr:
@@ -455,6 +434,20 @@ static Retarget retarget(unsigned Opcode, Register To) {
   case Metag::LSRri:
   case Metag::ASRrr:
   case Metag::ASRri:
+    return {Opcode, false};
+  // Tied: the source moves with the result, in any unit.
+  case Metag::ADDxi:
+  case Metag::SUBxi:
+  case Metag::ADDlox:
+  case Metag::ADDlo:
+  case Metag::ADDri:
+  case Metag::SUBri:
+  case Metag::ANDri:
+  case Metag::ORri:
+  case Metag::XORri:
+  case Metag::MULDri:
+    return {Opcode, true};
+  // Source and result in one unit (D0).
   case Metag::XSDB:
   case Metag::XSDW:
     return {D0 ? Opcode : 0u, false};
@@ -469,7 +462,7 @@ bool MetagPeephole::retargetCopies(MachineBasicBlock &MBB) {
       continue;
     Register To = Copy.getOperand(0).getReg();
     Register From = Copy.getOperand(1).getReg();
-    if (!isData(To) || !Metag::GPRRegClass.contains(From) || To == From)
+    if (!isData(To) || !isData(From) || To == From)
       continue;
 
     // A copy of a constant is that constant, which costs the same and
@@ -485,10 +478,7 @@ bool MetagPeephole::retargetCopies(MachineBasicBlock &MBB) {
     }
     if (Def && Def->getOpcode() == Metag::MOVri &&
         Def->getOperand(1).isImm()) {
-      BuildMI(MBB, Copy, Copy.getDebugLoc(),
-              TII->get(Metag::GPRRegClass.contains(To) ? Metag::MOVri
-                                                       : Metag::MOVxi),
-              To)
+      BuildMI(MBB, Copy, Copy.getDebugLoc(), TII->get(Metag::MOVri), To)
           .addImm(Def->getOperand(1).getImm());
       Copy.eraseFromParent();
       if (deadAfter(MBB, std::next(Def->getIterator()), From))

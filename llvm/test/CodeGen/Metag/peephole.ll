@@ -214,3 +214,25 @@ define i32 @fields() {
   store i32 %s, ptr getelementptr ([8 x i32], ptr @words, i32 0, i32 5)
   ret i32 %s
 }
+
+; Results in D1: a sum and a shift by a register wanted as arguments are
+; made in D1Ar1 and D1Ar3 (these forms take a result in any unit); the
+; shift's sources and the sign extension stay in D0.
+declare void @take3(i32, i32, i32)
+; CHECK-LABEL: _args_d1:
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar3
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar1, D1Ar1, D0Ar2
+; CHECK-NEXT:  LSL{{[[:space:]]+}}D1Ar3, D0Ar2, D0Re0
+; CHECK-NEXT:  XSDB{{[[:space:]]+}}D0Ar2, D0Re0
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _take3
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+define void @args_d1(i32 %a, i32 %b, i32 %c) {
+  %s = add i32 %a, %b
+  %t = shl i32 %b, %c
+  %u = trunc i32 %c to i8
+  %v = sext i8 %u to i32
+  call void @take3(i32 %s, i32 %v, i32 %t)
+  ret void
+}
