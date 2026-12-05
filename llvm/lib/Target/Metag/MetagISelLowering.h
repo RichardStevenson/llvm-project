@@ -27,6 +27,13 @@ public:
   bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override {
     return false;
   }
+  // UADDO is expanded into an addition and a comparison whose truth value
+  // has to be materialised (there is no carry flag in the model), so an
+  // overflow intrinsic is never cheaper than the comparison it replaces.
+  bool shouldFormOverflowOp(unsigned Opcode, EVT VT,
+                            bool MathUsed) const override {
+    return false;
+  }
   void ReplaceNodeResults(SDNode *N, SmallVectorImpl<SDValue> &Results,
                           SelectionDAG &DAG) const override;
 
