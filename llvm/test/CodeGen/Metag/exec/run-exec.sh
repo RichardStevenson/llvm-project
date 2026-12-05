@@ -11,7 +11,7 @@
 # they report.  Nothing here is specific to one emulator or board: every
 # tool, address and command-line detail is an argument.
 #
-# usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3
+# usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3 | 4 | 5
 #        or extra: the pairs in extra/, further checks outside the ladder
 #        or gaps: the pairs in gaps/, known failures (reported, not counted)
 #        or pair=NAME,DRIVER.c,TEST.c: any driver (built by the reference
@@ -235,6 +235,18 @@ rung2() {
   compare rung2-ref rung2-tst "rung 2 (loads, stores, frames, calls both ways)"
 }
 
+rung4() {
+  need clang clang
+  pair rung4 "$here/rung4_main.c" "$here/rung4_struct.c" || { say "FAIL rung 4"; fail=1; return; }
+  compare rung4-ref rung4-tst "rung 4 (structs by value and returned, both ways)"
+}
+
+rung5() {
+  need clang clang
+  pair rung5 "$here/rung5_main.c" "$here/rung5_varargs.c" || { say "FAIL rung 5"; fail=1; return; }
+  compare rung5-ref rung5-tst "rung 5 (variadic functions and va_list, both ways)"
+}
+
 rung_kernels() {
   need clang clang; need kernels kernels
   pair kern "$here/bench_main.c" "$kernels" || { say "FAIL kernels"; fail=1; return; }
@@ -300,6 +312,8 @@ for r in $rungs; do
     2) rung2 ;;
     kernels) rung_kernels ;;
     3) rung3 ;;
+    4) rung4 ;;
+    5) rung5 ;;
     extra) each_pair extra ;;
     gaps) keep=$fail; each_pair gaps; fail=$keep ;;
     pair=*)
