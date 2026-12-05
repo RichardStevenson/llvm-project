@@ -84,8 +84,11 @@ void MetagPassConfig::addIRPasses() {
   // computed once more after the loop), which keeps those operands live
   // around the loop; common subexpressions bring back the values made in
   // the loop.
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createEarlyCSEPass());
+    // The running value of a soft-float accumulation as the first operand.
+    addPass(createMetagSoftFloatOrderPass());
+  }
 }
 
 TargetTransformInfo

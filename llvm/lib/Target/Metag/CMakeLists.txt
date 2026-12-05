@@ -28,6 +28,7 @@ add_llvm_target(MetagCodeGen
   MetagPeephole.cpp
   MetagRegisterInfo.cpp
   MetagSelectionDAGInfo.cpp
+  MetagSoftFloatOrder.cpp
   MetagSubtarget.cpp
   MetagTargetMachine.cpp
   MetagTargetTransformInfo.cpp

@@ -21,6 +21,7 @@ FunctionPass *createMetagISelDag(MetagTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
 
 FunctionPass *createMetagPeepholePass();
+FunctionPass *createMetagSoftFloatOrderPass();
 
 void initializeMetagAsmPrinterPass(PassRegistry &);
 void initializeMetagDAGToDAGISelLegacyPass(PassRegistry &);
