@@ -1,0 +1,285 @@
+#!/bin/bash
+# run-exec.sh - run the Metag execution-test ladder in an emulator
+#
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#
+# Each rung builds the same source twice, with a reference compiler and with
+# the compiler under test, runs both images in an emulator and compares what
+# they report.  Nothing here is specific to one emulator or board: every
+# tool, address and command-line detail is an argument.
+#
+# usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3
+#
+#   --work DIR          where to build (required)
+#   --llc PATH          llc with the Metag target
+#   --clang PATH        clang with the Metag target
+#   --opt FLAG          optimisation level for the compiler under test (-O2)
+#   --ref-cc "CMD"      reference C compiler; run as CMD FLAGS -S -o OUT.s IN.c
+#   --ref-opt FLAG      optimisation level for the reference compiler (-O2)
+#   --ref-sed EXPR      sed expression applied to the reference compiler's
+#                       assembly before it is assembled (optional)
+#   --as PATH, --ld PATH  assembler and linker; objcopy, size and nm are
+#                       taken from beside the assembler
+#   --lib1funcs PATH    the reference toolchain's lib1funcs.asm (32-bit
+#                       division and soft float), built one routine per
+#                       object; --lib1-skip REGEX leaves routines out
+#   --mkldr "CMD"       wraps a flat binary for the emulator's loader; run as
+#                       CMD IN.bin OUT.ldr LOAD-ADDRESS STACK-ADDRESS
+#   --load ADDR         link and load address
+#   --stack ADDR        initial stack pointer (the stack grows upwards)
+#   --emu "CMD"         emulator command up to the loader file, which is
+#                       appended; may start with a wrapper such as a
+#                       network-isolating one
+#   --emu-env "V=X .."  environment variables for the emulator
+#   --report-port ADDR  address of the port the tests report to; the emulator
+#                       must log a store to it as
+#                       "write <8 hex digits> size=4 value=<8 hex digits>"
+#   --kernels PATH      C file of kernels for the "kernels" rung (it is read
+#                       in place; see bench_main.c for the interface)
+#   --host-cxx PATH     host C++ compiler for rung 3 (g++)
+#   --time-limit SEC    host seconds allowed per emulator run (120)
+#   --self-check        build the "under test" half with the reference
+#                       compiler at -O1 instead: checks the harness and that
+#                       the C tests do not depend on the optimisation level
+#
+# Exit status: 0 if every rung asked for passed.
+
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+
+work= llc= clang= opt=-O2 refcc= refopt=-O2 refsed= as= ld= lib1= lib1skip='^$'
+mkldr= load= stack= emu= emuenv= port= kernels= hostcxx=g++ limit=120 self=
+rungs=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --work) work=$2; shift 2 ;;
+    --llc) llc=$2; shift 2 ;;
+    --clang) clang=$2; shift 2 ;;
+    --opt) opt=$2; shift 2 ;;
+    --ref-cc) refcc=$2; shift 2 ;;
+    --ref-opt) refopt=$2; shift 2 ;;
+    --ref-sed) refsed=$2; shift 2 ;;
+    --as) as=$2; shift 2 ;;
+    --ld) ld=$2; shift 2 ;;
+    --lib1funcs) lib1=$2; shift 2 ;;
+    --lib1-skip) lib1skip=$2; shift 2 ;;
+    --mkldr) mkldr=$2; shift 2 ;;
+    --load) load=$2; shift 2 ;;
+    --stack) stack=$2; shift 2 ;;
+    --emu) emu=$2; shift 2 ;;
+    --emu-env) emuenv=$2; shift 2 ;;
+    --report-port) port=$2; shift 2 ;;
+    --kernels) kernels=$2; shift 2 ;;
+    --host-cxx) hostcxx=$2; shift 2 ;;
+    --time-limit) limit=$2; shift 2 ;;
+    --self-check) self=1; clang=unused; shift ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) rungs="$rungs $1"; shift ;;
+  esac
+done
+need() { eval "[ -n \"\${$1}\" ]" || { echo "missing --$2" >&2; exit 2; }; }
+need work work; need as as
+[ -n "$rungs" ] || { echo "no rung given" >&2; exit 2; }
+mkdir -p "$work"
+tooldir=$(dirname "$as"); toolpre=$(basename "$as"); toolpre=${toolpre%as}
+objcopy=$tooldir/${toolpre}objcopy; size=$tooldir/${toolpre}size
+nm=$tooldir/${toolpre}nm
+
+fail=0
+say() { printf '%s\n' "$*"; }
+
+# ---- building ---------------------------------------------------------------
+
+# ref_cc OUT.o IN.c [FLAGS]: the reference compiler, through assembly text.
+ref_cc() {
+  local o=$1 c=$2; shift 2
+  $refcc -ffreestanding -fno-builtin -I"$here" -DREPORT_PORT=${port}u "$@" \
+    -S -o "${o%.o}.s" "$c" || return 1
+  [ -z "$refsed" ] || sed -i "$refsed" "${o%.o}.s"
+  "$as" -o "$o" "${o%.o}.s"
+}
+
+# tst_cc OUT.o IN.c|IN.cpp [FLAGS]: the compiler under test, likewise.
+tst_cc() {
+  local o=$1 c=$2; shift 2
+  if [ -n "$self" ]; then ref_cc "$o" "$c" -O1; return; fi
+  "$clang" --target=metag -ffreestanding -fno-builtin -funsigned-char \
+    -I"$here" -DREPORT_PORT=${port}u "$@" -S -o "${o%.o}.s" "$c" || return 1
+  "$as" -o "$o" "${o%.o}.s"
+}
+
+# Objects every image needs, built once with the reference tools.
+runtime() {
+  [ -f "$work/rt/done" ] && return 0
+  need refcc ref-cc; need ld ld; need port report-port
+  mkdir -p "$work/rt"
+  "$as" --defsym REPORT_HI=$((port >> 16)) --defsym REPORT_LO=$((port & 0xffff)) \
+    -o "$work/rt/crt0.o" "$here/crt0.S" || return 1
+  ref_cc "$work/rt/support.o" "$here/support.c" -O1 || return 1
+  rtobjs="$work/rt/support.o"
+  if [ -n "$lib1" ]; then
+    for d in $(grep -o '^#ifdef  *L_[a-z0-9_]*' "$lib1" | sed 's/#ifdef  *//' |
+               sort -u | grep -v -E "$lib1skip"); do
+      $refcc -E -P -x assembler-with-cpp -D$d "$lib1" > "$work/rt/$d.s" || return 1
+      "$as" -o "$work/rt/$d.o" "$work/rt/$d.s" || return 1
+      rtobjs="$rtobjs $work/rt/$d.o"
+    done
+  fi
+  echo "$rtobjs" > "$work/rt/done"
+}
+
+# link_image NAME OBJECTS...: NAME.elf, NAME.bin and NAME.ldr in $work.
+link_image() {
+  local n=$1; shift
+  need mkldr mkldr; need load load; need stack stack
+  "$ld" -Ttext "$load" -e _start -o "$work/$n.elf" "$work/rt/crt0.o" "$@"     $(cat "$work/rt/done") || return 1
+  "$objcopy" -O binary "$work/$n.elf" "$work/$n.bin" || return 1
+  $mkldr "$work/$n.bin" "$work/$n.ldr" "$load" "$stack" > "$work/$n.mkldr.log" || return 1
+}
+
+# ---- running ----------------------------------------------------------------
+
+# run_image NAME: runs NAME.ldr until it reports the end marker, then writes
+# NAME.out, one "tag value" line per report.
+run_image() {
+  local n=$1 log="$work/$1.log" i pid
+  need emu emu
+  rm -f "$log"
+  ( exec env $emuenv $emu "$work/$n.ldr" > "$log" 2>&1 ) &
+  pid=$!
+  local tagport; tagport=$(printf '%08x' $((port)))
+  i=0
+  while [ $i -lt $((limit * 10)) ]; do
+    grep -a -q "write $tagport size=4 value=dead0000" "$log" 2>/dev/null && break
+    kill -0 $pid 2>/dev/null || break
+    sleep 0.1; i=$((i + 1))
+  done
+  # The emulator may sit below a wrapper: stop the whole group it started.
+  pkill -TERM -P $pid 2>/dev/null; kill $pid 2>/dev/null; wait $pid 2>/dev/null
+  pkill -f "$work/$n.ldr" 2>/dev/null
+  python3 - "$log" "$tagport" "$(printf '%08x' $((port + 4)))" > "$work/$n.out" <<'PY'
+import re, sys
+log = open(sys.argv[1], 'rb').read().decode('latin-1')
+tag = None
+done = False
+for port, value in re.findall(r'write ([0-9a-f]{8}) size=4 value=([0-9a-f]{8})', log):
+    if port == sys.argv[2]:
+        tag = value
+    elif port == sys.argv[3] and tag is not None:
+        print(tag, value)
+        done = done or tag == 'dead0000'
+        tag = None
+if not done:
+    print('NO-END-MARKER')
+PY
+  ! grep -q NO-END-MARKER "$work/$n.out"
+}
+
+# compare A B WHAT [TAG-REGEX]: the reports of two runs must be identical.
+compare() {
+  local a="$work/$1.out" b="$work/$2.out" what=$3 pat=${4:-.}
+  grep -E "^($pat)" "$a" > "$a.cmp"; grep -E "^($pat)" "$b" > "$b.cmp"
+  local n; n=$(wc -l < "$a.cmp")
+  if [ "$n" -gt 0 ] && cmp -s "$a.cmp" "$b.cmp"; then
+    say "PASS $what: $n reports identical"
+  else
+    say "FAIL $what"; diff "$a.cmp" "$b.cmp" | head -20; fail=1
+  fi
+}
+
+# ---- rungs ------------------------------------------------------------------
+
+rung0() {
+  need llc llc
+  printf 'define void @empty() {\n  ret void\n}\n' > "$work/empty.ll"
+  if "$llc" -mtriple=metag -o "$work/empty.s" "$work/empty.ll" &&
+     "$as" -o "$work/empty.o" "$work/empty.s" &&
+     "$nm" "$work/empty.o" | grep -q " T _empty$"; then
+    say "PASS rung 0: llc output for an empty function assembles"
+  else
+    say "FAIL rung 0"; fail=1
+  fi
+}
+
+# pair NAME DRIVER.c TEST.c: one image with TEST built by each compiler.
+pair() {
+  local n=$1 drv=$2 tst=$3
+  runtime || return 1
+  ref_cc "$work/$n-main.o" "$drv" $refopt || return 1
+  ref_cc "$work/$n-ref.o" "$tst" $refopt || return 1
+  tst_cc "$work/$n-tst.o" "$tst" $opt || return 1
+  link_image "$n-ref" "$work/$n-main.o" "$work/$n-ref.o" || return 1
+  link_image "$n-tst" "$work/$n-main.o" "$work/$n-tst.o" || return 1
+  run_image "$n-ref" || { say "reference image did not finish"; return 1; }
+  run_image "$n-tst" || { say "image under test did not finish"; return 1; }
+}
+
+rung1() {
+  need clang clang
+  pair rung1 "$here/rung1_main.c" "$here/rung1_leaf.c" || { say "FAIL rung 1"; fail=1; return; }
+  compare rung1-ref rung1-tst "rung 1 (leaf integer functions)"
+}
+
+rung2() {
+  need clang clang
+  pair rung2 "$here/rung2_main.c" "$here/rung2_mem.c" || { say "FAIL rung 2"; fail=1; return; }
+  compare rung2-ref rung2-tst "rung 2 (loads, stores, frames, calls both ways)"
+}
+
+rung_kernels() {
+  need clang clang; need kernels kernels
+  pair kern "$here/bench_main.c" "$kernels" || { say "FAIL kernels"; fail=1; return; }
+  compare kern-ref kern-tst "rung 2 kernels (checksums)" "00003"
+  say "code size of the kernels (text bytes):" \
+      "reference $("$size" "$work/kern-ref.o" | awk 'NR==2{print $1}')," \
+      "under test $("$size" "$work/kern-tst.o" | awk 'NR==2{print $1}')"
+  python3 - "$work/kern-ref.out" "$work/kern-tst.out" <<'PY'
+import sys
+def load(path):
+    return {int(t, 16): int(v, 16) for t, v in (l.split() for l in open(path) if ' ' in l)}
+ref, tst = load(sys.argv[1]), load(sys.argv[2])
+# spin(n) runs 3n+1 instructions; the two calibration runs give the size of a tick.
+for name, r in (('reference', ref), ('under test', tst)):
+    print('%s: tick = %.1f instructions (1M-turn run), %.1f (4M-turn run)'
+          % (name, 3000001.0 / r[0x4f01], 12000001.0 / r[0x4f04]))
+per_ref, per_tst = 12000001.0 / ref[0x4f04], 12000001.0 / tst[0x4f04]
+print('%-4s %-10s %14s %14s %7s' % ('id', 'checksum', 'ref instr', 'test instr', 'ratio'))
+tr = tt = 0
+for k in sorted(t for t in ref if 0x3000 <= t < 0x4000):
+    i = k - 0x3000
+    a, b = ref[0x4000 + i] * per_ref, tst.get(0x4000 + i, 0) * per_tst
+    tr += a; tt += b
+    print('%-4d %08x%s %14.0f %14.0f %7.2f'
+          % (i, ref[k], ' ' if tst.get(k) == ref[k] else '!', a, b, b / a if a else 0))
+print('%-4s %-10s %14.0f %14.0f %7.2f' % ('all', '', tr, tt, tt / tr))
+PY
+}
+
+rung3() {
+  need clang clang
+  runtime || { say "FAIL rung 3"; fail=1; return; }
+  if tst_cc "$work/rung3-tst.o" "$here/rung3.cpp" --driver-mode=g++ -std=c++17 \
+       -fno-exceptions -fno-rtti -nostdinc++ $opt &&
+     link_image rung3-tst "$work/rung3-tst.o" && run_image rung3-tst &&
+     $hostcxx -std=c++17 -O1 -DHOST_BUILD -I"$here" -o "$work/rung3-host" "$here/rung3.cpp"; then
+    "$work/rung3-host" > "$work/rung3-host.out"
+    compare rung3-host rung3-tst "rung 3 (freestanding C++17 against a host build)" "00005"
+  else
+    say "FAIL rung 3"; fail=1
+  fi
+}
+
+for r in $rungs; do
+  case $r in
+    0) rung0 ;;
+    1) rung1 ;;
+    2) rung2 ;;
+    kernels) rung_kernels ;;
+    3) rung3 ;;
+    *) echo "unknown rung $r" >&2; exit 2 ;;
+  esac
+done
+exit $fail
