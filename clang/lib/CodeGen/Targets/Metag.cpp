@@ -74,6 +74,16 @@ ABIArgInfo MetagABIInfo::classifyArgumentType(QualType Ty) const {
   uint64_t Words = (getContext().getTypeSize(Ty) + 31) / 32;
   if (Words <= 1)
     return ABIArgInfo::getDirect(Word);
+  // Each word is a value of its own on the way to its slot, which is no way
+  // to carry kilobytes: say so, where the reference compiler copies them.
+  if (Words > 1024) {
+    DiagnosticsEngine &Diags = CGT.getCGM().getDiags();
+    Diags.Report(Diags.getCustomDiagID(
+        DiagnosticsEngine::Error,
+        "an argument of more than 4096 bytes passed by value is not "
+        "supported for this target"));
+    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+  }
   return ABIArgInfo::getDirect(llvm::ArrayType::get(Word, Words));
 }
 
