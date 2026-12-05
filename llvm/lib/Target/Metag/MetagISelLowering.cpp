@@ -125,8 +125,9 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
 
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(4));
-  // Switches become compare-and-branch chains.
-  setMinimumJumpTableEntries(INT_MAX);
+  // A dense switch becomes a table of block addresses in read-only data:
+  // range check, load of the entry from table + index (BR_JT is expanded
+  // into that load and MOV PC), at the generic size and density limits.
   setMaxAtomicSizeInBitsSupported(0);
 
   // Loads and stores that move the base register on after the access.
