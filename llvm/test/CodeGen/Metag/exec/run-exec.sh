@@ -12,6 +12,10 @@
 # tool, address and command-line detail is an argument.
 #
 # usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3
+#        or extra: the pairs in extra/, further checks outside the ladder
+#        or gaps: the pairs in gaps/, known failures (reported, not counted)
+#        or pair=NAME,DRIVER.c,TEST.c: any driver (built by the reference
+#        compiler, with main) and test file (built by both), for reproducers
 #
 #   --work DIR          where to build (required)
 #   --llc PATH          llc with the Metag target
@@ -151,15 +155,17 @@ run_image() {
   ( exec env $emuenv $emu "$work/$n.ldr" > "$log" 2>&1 ) &
   pid=$!
   local tagport; tagport=$(printf '%08x' $((port)))
-  i=0
-  while [ $i -lt $((limit * 10)) ]; do
+  i=$(($(date +%s) + limit))
+  while [ "$(date +%s)" -lt $i ]; do
     grep -a -q "write $tagport size=4 value=dead0000" "$log" 2>/dev/null && break
     kill -0 $pid 2>/dev/null || break
-    sleep 0.1; i=$((i + 1))
+    sleep 0.1
   done
   # The emulator may sit below a wrapper: stop the whole group it started.
-  pkill -TERM -P $pid 2>/dev/null; kill $pid 2>/dev/null; wait $pid 2>/dev/null
-  pkill -f "$work/$n.ldr" 2>/dev/null
+  pkill -TERM -P $pid 2>/dev/null; kill $pid 2>/dev/null
+  sleep 0.2
+  pkill -KILL -P $pid 2>/dev/null; kill -KILL $pid 2>/dev/null; wait $pid 2>/dev/null
+  pkill -KILL -f "$work/$n.ldr" 2>/dev/null
   python3 - "$log" "$tagport" "$(printf '%08x' $((port + 4)))" > "$work/$n.out" <<'PY'
 import re, sys
 log = open(sys.argv[1], 'rb').read().decode('latin-1')
@@ -272,6 +278,21 @@ rung3() {
   fi
 }
 
+# each_pair DIR: every NAME.c with a NAME_main.c beside it, as a pair.
+each_pair() {
+  local d=$1 t n
+  need clang clang
+  for t in "$here/$d"/*_main.c; do
+    n=$(basename "${t%_main.c}")
+    if pair "$d-$n" "$t" "$here/$d/$n.c" > "$work/$d-$n.build.log" 2>&1; then
+      compare "$d-$n-ref" "$d-$n-tst" "$d/$n"
+    else
+      say "FAIL $d/$n: $(grep -m1 -E "error|did not finish|undefined" "$work/$d-$n.build.log")"
+      fail=1
+    fi
+  done
+}
+
 for r in $rungs; do
   case $r in
     0) rung0 ;;
@@ -279,6 +300,15 @@ for r in $rungs; do
     2) rung2 ;;
     kernels) rung_kernels ;;
     3) rung3 ;;
+    extra) each_pair extra ;;
+    gaps) keep=$fail; each_pair gaps; fail=$keep ;;
+    pair=*)
+      IFS=, read -r pn pd pt <<EOF2
+${r#pair=}
+EOF2
+      need clang clang
+      if pair "$pn" "$pd" "$pt"; then compare "$pn-ref" "$pn-tst" "pair $pn"
+      else say "FAIL pair $pn"; fail=1; fi ;;
     *) echo "unknown rung $r" >&2; exit 2 ;;
   esac
 done
