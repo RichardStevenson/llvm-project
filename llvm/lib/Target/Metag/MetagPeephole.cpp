@@ -408,11 +408,6 @@ static Retarget retarget(unsigned Opcode, Register To) {
   case Metag::MOVrr:
   case Metag::GETD:
   case Metag::SUBsp:
-  case Metag::MOVxi:
-  case Metag::MOVTxi:
-  case Metag::MOVThx:
-  case Metag::GETWx:
-  case Metag::GETBx:
   case Metag::MOVri:
   case Metag::MOVTri:
   case Metag::MOVThi:
@@ -438,7 +433,6 @@ static Retarget retarget(unsigned Opcode, Register To) {
   // Tied: the source moves with the result, in any unit.
   case Metag::ADDxi:
   case Metag::SUBxi:
-  case Metag::ADDlox:
   case Metag::ADDlo:
   case Metag::ADDri:
   case Metag::SUBri:

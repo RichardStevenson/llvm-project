@@ -276,20 +276,6 @@ def : Pat<(MetagWrapper tjumptable:$s),
 def : Pat<(MetagWrapper tconstpool:$s),
           (ADDlo (MOVThi tconstpool:$s), tconstpool:$s)>;
 
-// The constant and address instructions with a destination in any unit.
-// The peephole pass changes to these when the value is only wanted in a D1
-// register (an argument, usually), which saves the copy.
-let isMoveImm = 1 in {
-def MOVxi : MInst<(outs AllRegs:$dst), (ins i32imm:$imm), "MOV\t$dst, #$imm",
-                  []>;
-def MOVTxi : MInst<(outs AllRegs:$dst), (ins i32imm:$imm),
-                   "MOVT\t$dst, #$imm", []>;
-}
-def MOVThx : MInst<(outs AllRegs:$dst), (ins symop:$sym),
-                   "MOVT\t$dst, #HI($sym)", []>;
-let Constraints = "$a = $dst" in
-def ADDlox : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, symop:$sym),
-                   "ADD\t$dst, $a, #LO($sym)", []>;
 
 //===----------------------------------------------------------------------===//
 // Loads and stores
@@ -313,13 +299,6 @@ def SETB : MInst<(outs), (ins DR:$src, memop:$addr), "SETB\t$addr, $src",
                  [(truncstorei8 DR:$src, addrB:$addr)]>;
 }
 
-// Short loads into any unit, for the peephole pass.
-let mayLoad = 1 in {
-def GETWx : MInst<(outs AllRegs:$dst), (ins memop:$addr), "GETW\t$dst, $addr",
-                  []>;
-def GETBx : MInst<(outs AllRegs:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
-                  []>;
-}
 
 def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
 def : Pat<(store DR:$src, addrD:$addr), (SETD DR:$src, addrD:$addr)>;
