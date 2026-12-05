@@ -33,6 +33,16 @@ private:
 
   void Select(SDNode *N) override;
 
+  // A memory operand of inline assembly is its address in a register.
+  bool SelectInlineAsmMemoryOperand(const SDValue &Op,
+                                    InlineAsm::ConstraintCode ConstraintID,
+                                    std::vector<SDValue> &OutOps) override {
+    if (ConstraintID != InlineAsm::ConstraintCode::m)
+      return true;
+    OutOps.push_back(Op);
+    return false;
+  }
+
   bool selectAddr(SDValue Addr, SDValue &Base, SDValue &Offset, int64_t Scale);
   bool selectAddrD(SDValue Addr, SDValue &Base, SDValue &Offset) {
     return selectAddr(Addr, Base, Offset, 4);

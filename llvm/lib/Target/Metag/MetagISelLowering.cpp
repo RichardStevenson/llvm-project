@@ -595,6 +595,17 @@ SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   return Chain;
 }
 
+// Inline assembly: "r" is a register of the unit every value lives in.  A
+// register named in braces is found by the generic code.
+std::pair<unsigned, const TargetRegisterClass *>
+MetagTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                                                  StringRef Constraint,
+                                                  MVT VT) const {
+  if (Constraint == "r")
+    return std::make_pair(0U, &Metag::GPRRegClass);
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}
+
 bool MetagTargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,

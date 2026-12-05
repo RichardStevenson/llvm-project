@@ -37,6 +37,11 @@ public:
 
   void emitInstruction(const MachineInstr *MI) override;
 
+  bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                       const char *ExtraCode, raw_ostream &OS) override;
+  bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,
+                             const char *ExtraCode, raw_ostream &OS) override;
+
   static char ID;
 };
 } // end anonymous namespace
@@ -46,6 +51,36 @@ void MetagAsmPrinter::emitInstruction(const MachineInstr *MI) {
   MCInst TmpInst;
   MCInstLowering.lower(MI, TmpInst);
   EmitToStreamer(*OutStreamer, TmpInst);
+}
+
+// Operands of inline assembly, written the way the GNU assembler reads them:
+// a register by name, a constant with '#', memory as [register].
+bool MetagAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                      const char *ExtraCode, raw_ostream &OS) {
+  if (ExtraCode && ExtraCode[0])
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  switch (MO.getType()) {
+  case MachineOperand::MO_Register:
+    OS << MetagInstPrinter::getRegisterName(MO.getReg());
+    return false;
+  case MachineOperand::MO_Immediate:
+    OS << '#' << MO.getImm();
+    return false;
+  default:
+    return true;
+  }
+}
+
+bool MetagAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
+                                            unsigned OpNo,
+                                            const char *ExtraCode,
+                                            raw_ostream &OS) {
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  if ((ExtraCode && ExtraCode[0]) || !MO.isReg())
+    return true;
+  OS << '[' << MetagInstPrinter::getRegisterName(MO.getReg()) << ']';
+  return false;
 }
 
 char MetagAsmPrinter::ID = 0;

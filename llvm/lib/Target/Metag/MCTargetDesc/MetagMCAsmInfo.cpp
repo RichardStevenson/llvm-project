@@ -19,6 +19,8 @@ MetagMCAsmInfo::MetagMCAsmInfo(const Triple &TT,
   CalleeSaveStackSlotSize = 4;
   // The GNU assembler for this core starts a comment with '!'.
   CommentString = "!";
+  // There is no assembly parser: inline assembly goes to the output as text.
+  UseIntegratedAssembler = false;
   AlignmentIsInBytes = false;
   UsesELFSectionDirectiveForBSS = true;
   SupportsDebugInformation = false;

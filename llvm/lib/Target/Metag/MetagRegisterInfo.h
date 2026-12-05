@@ -32,6 +32,10 @@ public:
                            RegScavenger *RS = nullptr) const override;
 
   Register getFrameRegister(const MachineFunction &MF) const override;
+
+  // The name inline assembly uses for a register is the one that is printed
+  // ("D0.5"), which is not always the name of its definition.
+  StringRef getRegAsmName(MCRegister Reg) const override;
 };
 
 } // namespace llvm

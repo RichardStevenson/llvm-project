@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MetagRegisterInfo.h"
+#include "MCTargetDesc/MetagInstPrinter.h"
 #include "MCTargetDesc/MetagMCTargetDesc.h"
 #include "MetagFrameLowering.h"
 #include "llvm/ADT/BitVector.h"
@@ -143,4 +144,8 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 
 Register MetagRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return Metag::A0StP;
+}
+
+StringRef MetagRegisterInfo::getRegAsmName(MCRegister Reg) const {
+  return MetagInstPrinter::getRegisterName(Reg);
 }
