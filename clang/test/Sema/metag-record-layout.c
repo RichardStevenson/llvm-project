@@ -40,3 +40,8 @@ CHECK(struct bz, 8, 4);
 CHECK(struct em, 0, 4);
 _Static_assert(__builtin_offsetof(struct p1, i) == 1, "members are packed");
 _Static_assert(__builtin_offsetof(struct h3, d) == 4, "nested struct is padded");
+
+// The aligned attribute without a value means eight bytes.
+struct bare_aligned { int x __attribute__((aligned)); };
+_Static_assert(_Alignof(struct bare_aligned) == 8, "");
+_Static_assert(sizeof(struct bare_aligned) == 8, "");

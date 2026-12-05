@@ -37,6 +37,7 @@ public:
     LongDoubleWidth = LongDoubleAlign = 64;
     LongDoubleFormat = &llvm::APFloat::IEEEdouble();
     SuitableAlign = 64;
+    DefaultAlignForAttributeAligned = 64;
     SizeType = UnsignedInt;
     PtrDiffType = SignedLong;
     IntPtrType = SignedLong;
