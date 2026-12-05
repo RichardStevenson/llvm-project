@@ -106,7 +106,7 @@ ref_cc() {
 tst_cc() {
   local o=$1 c=$2; shift 2
   if [ -n "$self" ]; then ref_cc "$o" "$c" -O1; return; fi
-  "$clang" --target=metag -ffreestanding -fno-builtin -funsigned-char \
+  "$clang" --target=metag -fno-integrated-as -ffreestanding -fno-builtin -funsigned-char \
     -I"$here" -DREPORT_PORT=${port}u "$@" -S -o "${o%.o}.s" "$c" || return 1
   "$as" -o "$o" "${o%.o}.s"
 }
