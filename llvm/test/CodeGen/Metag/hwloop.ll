@@ -149,3 +149,62 @@ end:
   %r = phi i32 [ 0, %entry ], [ %add, %body ]
   ret i32 %r
 }
+
+; Intrinsics that become instructions (here a clamp and a rotate) do not
+; stop the hardware loop.
+; CHECK-LABEL: _clamp:
+; CHECK:       CMP{{[[:space:]]+}}D0Ar2, #0
+; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB4_1
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar2, #1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
+; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_3
+; CHECK-NEXT: .LBB4_7:
+; CHECK:       LSR{{[[:space:]]+}}D0Ar2, D0Re0, #25
+; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, #7
+; CHECK-NEXT:  OR{{[[:space:]]+}}D0Re0, D0Re0, D0Ar2
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
+; CHECK-NEXT:  BR{{[[:space:]]+}}1f
+; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_8
+; CHECK-NEXT: 1:
+; CHECK-NEXT: .LBB4_3:
+; CHECK:       GETD{{[[:space:]]+}}D1Re0, [D1Ar1+#4++]
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Re0, #32767
+; CHECK-NEXT:  BLT{{[[:space:]]+}}.LBB4_5
+; CHECK:       MOV{{[[:space:]]+}}D1Re0, #32767
+; CHECK-NEXT: .LBB4_5:
+; CHECK:       CMP{{[[:space:]]+}}D1Re0, #-32768
+; CHECK-NEXT:  BGT{{[[:space:]]+}}.LBB4_7
+; CHECK:       MOV{{[[:space:]]+}}D1Re0, #-32768
+; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_7
+; CHECK-NEXT: .LBB4_8:
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT: .LBB4_1:
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+declare i32 @llvm.smin.i32(i32, i32)
+declare i32 @llvm.smax.i32(i32, i32)
+declare i32 @llvm.fshl.i32(i32, i32, i32)
+define i32 @clamp(ptr %p, i32 %n) {
+entry:
+  %z = icmp eq i32 %n, 0
+  br i1 %z, label %end, label %body
+
+body:
+  %acc = phi i32 [ %add, %body ], [ 0, %entry ]
+  %i = phi i32 [ %dec, %body ], [ %n, %entry ]
+  %q = phi ptr [ %nq, %body ], [ %p, %entry ]
+  %v = load i32, ptr %q
+  %lo = call i32 @llvm.smin.i32(i32 %v, i32 32767)
+  %c = call i32 @llvm.smax.i32(i32 %lo, i32 -32768)
+  %r = call i32 @llvm.fshl.i32(i32 %acc, i32 %acc, i32 7)
+  %add = add i32 %r, %c
+  %nq = getelementptr inbounds i8, ptr %q, i32 4
+  %dec = add i32 %i, -1
+  %done = icmp eq i32 %dec, 0
+  br i1 %done, label %end, label %body
+
+end:
+  %res = phi i32 [ 0, %entry ], [ %add, %body ]
+  ret i32 %res
+}
