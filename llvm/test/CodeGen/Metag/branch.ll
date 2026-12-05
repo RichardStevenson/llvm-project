@@ -25,10 +25,8 @@ f:
 ; CHECK-LABEL: _umin:
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
 ; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  BLO{{[[:space:]]+}}.LBB1_2
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT: .LBB1_2:
-; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT:  MOVHS{{[[:space:]]+}}D0Re0, D0Ar2
+; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @umin(i32 %a, i32 %b) {
   %c = icmp ult i32 %a, %b
   %r = select i1 %c, i32 %a, i32 %b
@@ -38,10 +36,8 @@ define i32 @umin(i32 %a, i32 %b) {
 ; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
 ; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar2, #0
-; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB2_2
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, #0
-; CHECK-NEXT: .LBB2_2:
-; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT:  SUBNE{{[[:space:]]+}}D0Re0, D0Re0, #1
+; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @iszero(i32 %a) {
   %c = icmp eq i32 %a, 0
   %r = zext i1 %c to i32

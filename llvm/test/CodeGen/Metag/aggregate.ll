@@ -59,9 +59,8 @@ define i32 @straddle(i32 %p, i32 %q, i32 %u, i32 %v, [3 x i32] %s) {
 }
 ; CHECK-LABEL: _pass_three:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #11
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #10
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, #11
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #12
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _ext3
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
@@ -83,13 +82,11 @@ define i32 @pass_three() {
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D0Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #40
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Re0
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #21
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Ar2
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #20
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, #21
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #51
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, D0Ar2
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, #1
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _extmix
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #24
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
@@ -120,8 +117,7 @@ define void @ret_big(ptr sret([3 x i32]) %out, i32 %a) {
 ; CHECK-LABEL: _call_big:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #16
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #16
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, A0StP, #16
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #7
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _extbig
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-16]

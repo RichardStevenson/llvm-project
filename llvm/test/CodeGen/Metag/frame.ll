@@ -13,8 +13,7 @@ declare void @use(ptr)
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, A0StP, #8
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-8]
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
@@ -30,9 +29,8 @@ define i32 @local() {
 ; CHECK-LABEL: _big:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #12000
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, A0StP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #12000
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #12000
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-4]
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #12000
@@ -48,9 +46,8 @@ define i32 @big() {
 ; CHECK-LABEL: _far:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #12000
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, A0StP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #12000
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #12000
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}A0.2, A0StP
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0.2, A0.2, #12000
@@ -68,8 +65,7 @@ define i32 @far() {
 ; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5, D0.6
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.5, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.6, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.6, D0.5
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.6, D1.6, [--A0StP]

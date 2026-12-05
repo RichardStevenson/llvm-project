@@ -20,6 +20,13 @@ public:
                                const MetagSubtarget &STI);
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+
+  // A symbol plus a constant stays a symbol and an addition, so that
+  // accesses to one object share the register that holds its address and
+  // reach its fields by the offset in the memory operand.
+  bool isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const override {
+    return false;
+  }
   void ReplaceNodeResults(SDNode *N, SmallVectorImpl<SDValue> &Results,
                           SelectionDAG &DAG) const override;
 

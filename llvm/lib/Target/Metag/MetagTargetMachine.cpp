@@ -58,6 +58,7 @@ public:
   }
 
   bool addInstSelector() override;
+  void addPreEmitPass() override;
 };
 } // namespace
 
@@ -75,4 +76,10 @@ MachineFunctionInfo *MetagTargetMachine::createMachineFunctionInfo(
 bool MetagPassConfig::addInstSelector() {
   addPass(createMetagISelDag(getMetagTargetMachine(), getOptLevel()));
   return false;
+}
+
+// The peephole pass wants the final order of the blocks and real registers.
+void MetagPassConfig::addPreEmitPass() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createMetagPeepholePass());
 }

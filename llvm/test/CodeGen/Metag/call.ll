@@ -43,14 +43,11 @@ define i32 @indirect(ptr %f, i32 %a) {
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #8
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #3
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #2
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, D0Ar4
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, #3
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #4
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, D0Ar6
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, #5
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #6
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _ext8
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
@@ -84,10 +81,8 @@ define i64 @wide(i64 %a, i32 %b) {
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #1
 ; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  BLO{{[[:space:]]+}}.LBB5_2
-; CHECK:       MOV{{[[:space:]]+}}D0Ar4, #0
-; CHECK-NEXT: .LBB5_2:
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0FrT, D0Ar6
+; CHECK-NEXT:  SUBHS{{[[:space:]]+}}D0Ar4, D0Ar4, #1
+; CHECK:       ADD{{[[:space:]]+}}D0Ar2, D0FrT, D0Ar6
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0Ar2, D0Ar4
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP

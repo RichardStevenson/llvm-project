@@ -162,6 +162,30 @@ defm OR   : ALU<"OR", or, 1>;
 defm XOR  : ALU<"XOR", xor, 1>;
 defm MULD : ALU<"MULD", mul, 1>;
 
+// The same operations also setting the condition flags from the result.
+// Nothing selects these; the peephole pass puts one in place of an
+// operation whose result is then compared with zero.
+multiclass ALUS<string mn> {
+  let Defs = [CC] in {
+  def rrS : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                  !strconcat(mn, "\t$dst, $a, $b"), []>;
+  let Constraints = "$a = $dst" in
+  def riS : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                  !strconcat(mn, "\t$dst, $a, #$imm"), []>;
+  // Three registers with a small immediate, or a shift count.
+  def ri8S : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   !strconcat(mn, "\t$dst, $a, #$imm"), []>;
+  }
+}
+defm ADD : ALUS<"ADDS">;
+defm SUB : ALUS<"SUBS">;
+defm AND : ALUS<"ANDS">;
+defm OR  : ALUS<"ORS">;
+defm XOR : ALUS<"XORS">;
+defm LSL : ALUS<"LSLS">;
+defm LSR : ALUS<"LSRS">;
+defm ASR : ALUS<"ASRS">;
+
 // Three-register forms with a small immediate avoid a copy.
 let AddedComplexity = 2 in {
 def ADDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
@@ -177,6 +201,8 @@ def ANDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
 
 def NEG : MInst<(outs GPR:$dst), (ins GPR:$a), "NEG\t$dst, $a",
                 [(set GPR:$dst, (ineg GPR:$a))]>;
+let Defs = [CC] in
+def NEGS : MInst<(outs GPR:$dst), (ins GPR:$a), "NEGS\t$dst, $a", []>;
 
 multiclass SHIFT<string mn, SDNode op> {
   def rr : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
@@ -204,8 +230,8 @@ def ADDxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
 def SUBxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
                   "SUB\t$dst, $a, #$imm", []>;
 }
-// Data register = stack pointer - (0..255).
-def SUBsp : MInst<(outs GPR:$dst), (ins AllRegs:$a, i32imm:$imm),
+// Register in any unit = stack pointer - (0..255).
+def SUBsp : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
                   "SUB\t$dst, $a, #$imm", []>;
 
 //===----------------------------------------------------------------------===//
@@ -245,6 +271,21 @@ def : Pat<(MetagWrapper tjumptable:$s),
 def : Pat<(MetagWrapper tconstpool:$s),
           (ADDlo (MOVThi tconstpool:$s), tconstpool:$s)>;
 
+// The constant and address instructions with a destination in any unit.
+// The peephole pass changes to these when the value is only wanted in a D1
+// register (an argument, usually), which saves the copy.
+let isMoveImm = 1 in {
+def MOVxi : MInst<(outs AllRegs:$dst), (ins i32imm:$imm), "MOV\t$dst, #$imm",
+                  []>;
+def MOVTxi : MInst<(outs AllRegs:$dst), (ins i32imm:$imm),
+                   "MOVT\t$dst, #$imm", []>;
+}
+def MOVThx : MInst<(outs AllRegs:$dst), (ins symop:$sym),
+                   "MOVT\t$dst, #HI($sym)", []>;
+let Constraints = "$a = $dst" in
+def ADDlox : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, symop:$sym),
+                   "ADD\t$dst, $a, #LO($sym)", []>;
+
 //===----------------------------------------------------------------------===//
 // Loads and stores
 //===----------------------------------------------------------------------===//
@@ -265,6 +306,14 @@ def SETW : MInst<(outs), (ins GPR:$src, memop:$addr), "SETW\t$addr, $src",
                  [(truncstorei16 GPR:$src, addrW:$addr)]>;
 def SETB : MInst<(outs), (ins GPR:$src, memop:$addr), "SETB\t$addr, $src",
                  [(truncstorei8 GPR:$src, addrB:$addr)]>;
+}
+
+// Short loads into any unit, for the peephole pass.
+let mayLoad = 1 in {
+def GETWx : MInst<(outs AllRegs:$dst), (ins memop:$addr), "GETW\t$dst, $addr",
+                  []>;
+def GETBx : MInst<(outs AllRegs:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
+                  []>;
 }
 
 def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
@@ -321,6 +370,12 @@ def CMPri : MInst<(outs), (ins GPR:$a, i32imm:$imm), "CMP\t$a, #$imm",
                   [(MetagCmp GPR:$a, imm16:$imm)]>;
 }
 
+// Flags of (a AND b) without a result.
+let Defs = [CC] in {
+def TSTrr : MInst<(outs), (ins GPR:$a, GPR:$b), "TST\t$a, $b", []>;
+def TSTri : MInst<(outs), (ins GPR:$a, i32imm:$imm), "TST\t$a, #$imm", []>;
+}
+
 let isBranch = 1, isTerminator = 1 in {
 let isBarrier = 1 in
 def B : MInst<(outs), (ins brtarget:$dst), "B\t$dst", [(br bb:$dst)]>;
@@ -338,6 +393,19 @@ let usesCustomInserter = 1, Uses = [CC] in
 def SELECT : MPseudo<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i32imm:$cc),
                      [(set GPR:$dst,
                            (MetagSelectCC GPR:$t, GPR:$f, imm:$cc))]>;
+
+// Conditional forms: the destination changes only if the condition holds,
+// so its old value is an input.  The peephole pass makes these from a
+// branch around one instruction.
+let Uses = [CC], Constraints = "$old = $dst" in {
+def MOVcc : MInst<(outs AllRegs:$dst),
+                  (ins AllRegs:$old, AllRegs:$src, ccop:$cc),
+                  "MOV$cc\t$dst, $src", []>;
+def ADDcc : MInst<(outs GPR:$dst), (ins GPR:$old, i32imm:$imm, ccop:$cc),
+                  "ADD$cc\t$dst, $old, #$imm", []>;
+def SUBcc : MInst<(outs GPR:$dst), (ins GPR:$old, i32imm:$imm, ccop:$cc),
+                  "SUB$cc\t$dst, $old, #$imm", []>;
+}
 
 //===----------------------------------------------------------------------===//
 // Call and return

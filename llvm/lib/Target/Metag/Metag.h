@@ -20,6 +20,8 @@ class PassRegistry;
 FunctionPass *createMetagISelDag(MetagTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
 
+FunctionPass *createMetagPeepholePass();
+
 void initializeMetagAsmPrinterPass(PassRegistry &);
 void initializeMetagDAGToDAGISelLegacyPass(PassRegistry &);
 

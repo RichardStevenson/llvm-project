@@ -25,6 +25,7 @@ add_llvm_target(MetagCodeGen
   MetagInstrInfo.cpp
   MetagMCInstLower.cpp
   MetagMachineFunctionInfo.cpp
+  MetagPeephole.cpp
   MetagRegisterInfo.cpp
   MetagSelectionDAGInfo.cpp
   MetagSubtarget.cpp
