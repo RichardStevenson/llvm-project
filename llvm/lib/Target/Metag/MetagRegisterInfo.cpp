@@ -1,0 +1,146 @@
+//===-- MetagRegisterInfo.cpp - Metag register information ---===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Stack objects are addressed from the stack pointer with negative offsets:
+// the stack grows towards higher addresses and A0StP points just above the
+// frame.
+//
+//===----------------------------------------------------------------------===//
+
+#include "MetagRegisterInfo.h"
+#include "MCTargetDesc/MetagMCTargetDesc.h"
+#include "MetagFrameLowering.h"
+#include "llvm/ADT/BitVector.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/TargetInstrInfo.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
+#include "llvm/Support/ErrorHandling.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "metag-reg-info"
+
+#define GET_REGINFO_TARGET_DESC
+#include "MetagGenRegisterInfo.inc"
+
+MetagRegisterInfo::MetagRegisterInfo() : MetagGenRegisterInfo(Metag::D1RtP) {}
+
+const MCPhysReg *
+MetagRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  return CSR_Metag_SaveList;
+}
+
+const uint32_t *
+MetagRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
+                                        CallingConv::ID) const {
+  return CSR_Metag_RegMask;
+}
+
+BitVector MetagRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
+  BitVector Reserved(getNumRegs());
+  Reserved.set(Metag::A0StP);
+  Reserved.set(Metag::A0FrP);
+  Reserved.set(Metag::A0_2); // frame-offset scratch
+  Reserved.set(Metag::A0_3);
+  Reserved.set(Metag::A1GbP);
+  Reserved.set(Metag::A1LbP);
+  Reserved.set(Metag::A1_2);
+  Reserved.set(Metag::A1_3);
+  Reserved.set(Metag::PC);
+  return Reserved;
+}
+
+const TargetRegisterClass *
+MetagRegisterInfo::getPointerRegClass(unsigned Kind) const {
+  return &Metag::GPRRegClass;
+}
+
+// Offset range that GETx/SETx accept from the stack pointer: a 12-bit field
+// scaled by the access size.
+static bool isLegalSPOffset(unsigned Opc, int64_t Off) {
+  int64_t Scale;
+  switch (Opc) {
+  case Metag::GETD:
+  case Metag::SETD:
+    Scale = 4;
+    break;
+  case Metag::GETW:
+  case Metag::SETW:
+    Scale = 2;
+    break;
+  case Metag::GETB:
+  case Metag::SETB:
+    Scale = 1;
+    break;
+  default:
+    llvm_unreachable("unexpected instruction with a frame index");
+  }
+  return Off % Scale == 0 && Off >= -2048 * Scale && Off < 2048 * Scale;
+}
+
+bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
+                                            int SPAdj, unsigned FIOperandNum,
+                                            RegScavenger *RS) const {
+  MachineInstr &MI = *II;
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+
+  int FI = MI.getOperand(FIOperandNum).getIndex();
+  // Object offsets count up from the stack pointer at entry; A0StP is
+  // StackSize above that for the whole function body.
+  int64_t Offset = MFI.getObjectOffset(FI) - (int64_t)MFI.getStackSize() +
+                   MI.getOperand(FIOperandNum + 1).getImm();
+  if (Offset < -65535 || Offset > 65535)
+    report_fatal_error("Metag: stack frame offset is out of range");
+
+  if (MI.getOpcode() == Metag::LEAFI) {
+    Register Dst = MI.getOperand(0).getReg();
+    if (Offset < 0 && Offset >= -255) {
+      BuildMI(MBB, II, DL, TII.get(Metag::SUBsp), Dst)
+          .addReg(Metag::A0StP)
+          .addImm(-Offset);
+    } else {
+      BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Dst).addReg(Metag::A0StP);
+      if (Offset != 0)
+        BuildMI(MBB, II, DL,
+                TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi), Dst)
+            .addReg(Dst)
+            .addImm(Offset < 0 ? -Offset : Offset);
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+
+  if (isLegalSPOffset(MI.getOpcode(), Offset)) {
+    MI.getOperand(FIOperandNum).ChangeToRegister(Metag::A0StP, false);
+    MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+    return false;
+  }
+
+  // Too far or misaligned for the instruction: form the address in the
+  // reserved scratch register.
+  BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Metag::A0_2)
+      .addReg(Metag::A0StP);
+  BuildMI(MBB, II, DL, TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi),
+          Metag::A0_2)
+      .addReg(Metag::A0_2)
+      .addImm(Offset < 0 ? -Offset : Offset);
+  MI.getOperand(FIOperandNum).ChangeToRegister(Metag::A0_2, false, false,
+                                               /*isKill=*/true);
+  MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
+  return false;
+}
+
+Register MetagRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
+  return Metag::A0StP;
+}

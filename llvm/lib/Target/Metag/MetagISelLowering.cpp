@@ -1,0 +1,529 @@
+//===-- MetagISelLowering.cpp - Metag DAG lowering ---===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Calling convention (the one the vendor's GCC uses):
+//
+//  * Arguments take 32-bit slots.  Slots 0..5 are the registers D1Ar1,
+//    D0Ar2, D1Ar3, D0Ar4, D1Ar5, D0Ar6.  Slot k >= 6 is the word at
+//    A0StP - 4*(k-5) at the call, so later slots lie at lower addresses.
+//  * A 64-bit argument starts at an even slot and its high word takes the
+//    first slot of the pair, the low word the second.
+//  * Results come back in D0Re0 (low word) and D1Re0 (high word).
+//  * The callee widens narrow integer arguments and results; a caller
+//    passes whatever is in the register.
+//  * D0.5-D0.7, D1.5-D1.7 are preserved by a callee; the return address is
+//    in D1RtP.
+//
+// Every value this backend computes is in a D0 register.  A value that the
+// convention places in a D1 register is moved there, or from there, by a
+// copy next to the call or return.
+//
+//===----------------------------------------------------------------------===//
+
+#include "MetagISelLowering.h"
+#include "MCTargetDesc/MetagMCTargetDesc.h"
+#include "MetagMachineFunctionInfo.h"
+#include "MetagSelectionDAGInfo.h"
+#include "MetagSubtarget.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/SelectionDAG.h"
+#include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
+#include "llvm/CodeGen/ValueTypes.h"
+#include "llvm/IR/Function.h"
+#include "llvm/Support/ErrorHandling.h"
+#include <climits>
+
+using namespace llvm;
+
+#define DEBUG_TYPE "metag-lower"
+
+MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
+                                         const MetagSubtarget &STI)
+    : TargetLowering(TM, STI) {
+  addRegisterClass(MVT::i32, &Metag::GPRRegClass);
+  computeRegisterProperties(STI.getRegisterInfo());
+
+  setStackPointerRegisterToSaveRestore(Metag::A0StP);
+  setBooleanContents(ZeroOrOneBooleanContent);
+  setBooleanVectorContents(ZeroOrOneBooleanContent);
+
+  for (MVT VT : MVT::integer_valuetypes()) {
+    setLoadExtAction(ISD::EXTLOAD, VT, MVT::i1, Promote);
+    setLoadExtAction(ISD::ZEXTLOAD, VT, MVT::i1, Promote);
+    setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i1, Promote);
+  }
+  setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
+
+  // Symbol addresses take a MOVT/ADD pair.
+  setOperationAction({ISD::GlobalAddress, ISD::ExternalSymbol,
+                      ISD::BlockAddress, ISD::JumpTable, ISD::ConstantPool},
+                     MVT::i32, Custom);
+
+  // A comparison sets the flags and a branch reads them; there is no
+  // instruction that yields a truth value, so SETCC and SELECT go through
+  // SELECT_CC, which becomes a branch around a copy.
+  setOperationAction(ISD::BR_CC, MVT::i32, Custom);
+  setOperationAction(ISD::BRCOND, MVT::Other, Expand);
+  setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+  setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
+  setOperationAction(ISD::SELECT, MVT::i32, Expand);
+  setOperationAction(ISD::SETCC, MVT::i32, Expand);
+
+  // MULD gives the low 32 bits of a product.  This core has no high-half
+  // multiply and no divide.
+  setOperationAction(
+      {ISD::MULHU, ISD::MULHS, ISD::UMUL_LOHI, ISD::SMUL_LOHI}, MVT::i32,
+      Expand);
+  setOperationAction({ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM}, MVT::i32,
+                     LibCall);
+  setOperationAction({ISD::SDIVREM, ISD::UDIVREM}, MVT::i32, Expand);
+
+  // No carry is modelled; 64-bit add and subtract compute it by comparison.
+  setOperationAction({ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE,
+                      ISD::UADDO_CARRY, ISD::USUBO_CARRY, ISD::UADDO,
+                      ISD::USUBO, ISD::SADDO, ISD::SSUBO},
+                     MVT::i32, Expand);
+  setOperationAction({ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS},
+                     MVT::i32, Expand);
+
+  setOperationAction(
+      {ISD::ROTL, ISD::ROTR, ISD::BSWAP, ISD::CTLZ, ISD::CTTZ, ISD::CTPOP},
+      MVT::i32, Expand);
+
+  // Not supported: variadic function definitions and variable-sized stack
+  // objects.
+  setOperationAction(ISD::VASTART, MVT::Other, Custom);
+  setOperationAction({ISD::VAARG, ISD::VACOPY, ISD::VAEND}, MVT::Other,
+                     Expand);
+  setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Expand);
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
+
+  setMinFunctionAlignment(Align(4));
+  setPrefFunctionAlignment(Align(4));
+  // Switches become compare-and-branch chains.
+  setMinimumJumpTableEntries(INT_MAX);
+  setMaxAtomicSizeInBitsSupported(0);
+}
+
+SDValue MetagTargetLowering::LowerOperation(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  switch (Op.getOpcode()) {
+  case ISD::GlobalAddress:
+  case ISD::ExternalSymbol:
+  case ISD::BlockAddress:
+  case ISD::JumpTable:
+  case ISD::ConstantPool:
+    return lowerAddress(Op, DAG);
+  case ISD::BR_CC:
+    return lowerBR_CC(Op, DAG);
+  case ISD::SELECT_CC:
+    return lowerSELECT_CC(Op, DAG);
+  case ISD::VASTART:
+    report_fatal_error("Metag: variadic functions are not supported");
+  case ISD::DYNAMIC_STACKALLOC:
+    report_fatal_error("Metag: variable-sized stack objects are not supported");
+  default:
+    llvm_unreachable("unexpected operation to lower");
+  }
+}
+
+SDValue MetagTargetLowering::lowerAddress(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Target;
+  if (const auto *N = dyn_cast<GlobalAddressSDNode>(Op))
+    Target = DAG.getTargetGlobalAddress(N->getGlobal(), DL, MVT::i32,
+                                        N->getOffset());
+  else if (const auto *N = dyn_cast<ExternalSymbolSDNode>(Op))
+    Target = DAG.getTargetExternalSymbol(N->getSymbol(), MVT::i32);
+  else if (const auto *N = dyn_cast<BlockAddressSDNode>(Op))
+    Target = DAG.getTargetBlockAddress(N->getBlockAddress(), MVT::i32,
+                                       N->getOffset());
+  else if (const auto *N = dyn_cast<JumpTableSDNode>(Op))
+    Target = DAG.getTargetJumpTable(N->getIndex(), MVT::i32);
+  else if (const auto *N = dyn_cast<ConstantPoolSDNode>(Op))
+    Target = DAG.getTargetConstantPool(N->getConstVal(), MVT::i32,
+                                       N->getAlign(), N->getOffset());
+  else
+    llvm_unreachable("unexpected address node");
+  return DAG.getNode(MetagISD::Wrapper, DL, MVT::i32, Target);
+}
+
+//===----------------------------------------------------------------------===//
+// Comparisons
+//===----------------------------------------------------------------------===//
+
+static MetagCC::CondCode toMetagCC(ISD::CondCode CC) {
+  switch (CC) {
+  default:
+    llvm_unreachable("unexpected integer condition");
+  case ISD::SETEQ:
+    return MetagCC::EQ;
+  case ISD::SETNE:
+    return MetagCC::NE;
+  case ISD::SETLT:
+    return MetagCC::LT;
+  case ISD::SETGE:
+    return MetagCC::GE;
+  case ISD::SETGT:
+    return MetagCC::GT;
+  case ISD::SETLE:
+    return MetagCC::LE;
+  case ISD::SETULT:
+    return MetagCC::LO;
+  case ISD::SETUGE:
+    return MetagCC::HS;
+  case ISD::SETUGT:
+    return MetagCC::HI;
+  case ISD::SETULE:
+    return MetagCC::LS;
+  }
+}
+
+// Emit CMP and return its flags as glue; TargetCC receives the condition a
+// branch should test.
+static SDValue emitCmp(SDValue LHS, SDValue RHS, ISD::CondCode CC,
+                       SDValue &TargetCC, const SDLoc &DL, SelectionDAG &DAG) {
+  TargetCC = DAG.getConstant(toMetagCC(CC), DL, MVT::i32);
+  return DAG.getNode(MetagISD::CMP, DL, MVT::Glue, LHS, RHS);
+}
+
+SDValue MetagTargetLowering::lowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
+  SDValue Chain = Op.getOperand(0);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(1))->get();
+  SDValue LHS = Op.getOperand(2);
+  SDValue RHS = Op.getOperand(3);
+  SDValue Dest = Op.getOperand(4);
+  SDLoc DL(Op);
+
+  SDValue TargetCC;
+  SDValue Flags = emitCmp(LHS, RHS, CC, TargetCC, DL, DAG);
+  return DAG.getNode(MetagISD::BR_CC, DL, Op.getValueType(), Chain, Dest,
+                     TargetCC, Flags);
+}
+
+SDValue MetagTargetLowering::lowerSELECT_CC(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  SDValue LHS = Op.getOperand(0);
+  SDValue RHS = Op.getOperand(1);
+  SDValue TrueV = Op.getOperand(2);
+  SDValue FalseV = Op.getOperand(3);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(4))->get();
+  SDLoc DL(Op);
+
+  SDValue TargetCC;
+  SDValue Flags = emitCmp(LHS, RHS, CC, TargetCC, DL, DAG);
+  return DAG.getNode(MetagISD::SELECT_CC, DL, Op.getValueType(), TrueV, FalseV,
+                     TargetCC, Flags);
+}
+
+// SELECT becomes a conditional branch around a copy:
+//
+//   thisMBB:  ...
+//             Bcc sinkMBB
+//   copyMBB:  (falls through)
+//   sinkMBB:  dst = phi [t, thisMBB], [f, copyMBB]
+MachineBasicBlock *
+MetagTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
+                                                 MachineBasicBlock *BB) const {
+  assert(MI.getOpcode() == Metag::SELECT && "unexpected custom inserter");
+  const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+
+  const BasicBlock *LLVMBB = BB->getBasicBlock();
+  MachineFunction::iterator It = ++BB->getIterator();
+  MachineFunction *F = BB->getParent();
+  MachineBasicBlock *ThisMBB = BB;
+  MachineBasicBlock *CopyMBB = F->CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *SinkMBB = F->CreateMachineBasicBlock(LLVMBB);
+  F->insert(It, CopyMBB);
+  F->insert(It, SinkMBB);
+
+  SinkMBB->splice(SinkMBB->begin(), BB,
+                  std::next(MachineBasicBlock::iterator(MI)), BB->end());
+  SinkMBB->transferSuccessorsAndUpdatePHIs(BB);
+  BB->addSuccessor(CopyMBB);
+  BB->addSuccessor(SinkMBB);
+
+  BuildMI(BB, DL, TII.get(Metag::Bcc))
+      .addMBB(SinkMBB)
+      .addImm(MI.getOperand(3).getImm());
+
+  CopyMBB->addSuccessor(SinkMBB);
+
+  BuildMI(*SinkMBB, SinkMBB->begin(), DL, TII.get(Metag::PHI),
+          MI.getOperand(0).getReg())
+      .addReg(MI.getOperand(2).getReg())
+      .addMBB(CopyMBB)
+      .addReg(MI.getOperand(1).getReg())
+      .addMBB(ThisMBB);
+
+  MI.eraseFromParent();
+  return SinkMBB;
+}
+
+//===----------------------------------------------------------------------===//
+// Calling convention
+//===----------------------------------------------------------------------===//
+
+namespace {
+// Where one 32-bit piece of an argument goes.
+struct ArgLoc {
+  MCRegister Reg; // valid for a register slot
+  int64_t Offset; // otherwise: offset from A0StP at the call
+  bool isReg() const { return Reg.isValid(); }
+};
+} // end anonymous namespace
+
+static const MCPhysReg ArgRegs[] = {Metag::D1Ar1, Metag::D0Ar2, Metag::D1Ar3,
+                                    Metag::D0Ar4, Metag::D1Ar5, Metag::D0Ar6};
+static const unsigned NumArgRegs = std::size(ArgRegs);
+static const MCPhysReg RetRegs[] = {Metag::D0Re0, Metag::D1Re0};
+
+static ArgLoc slotLoc(unsigned Slot) {
+  ArgLoc L;
+  if (Slot < NumArgRegs) {
+    L.Reg = ArgRegs[Slot];
+    L.Offset = 0;
+  } else {
+    L.Reg = MCRegister();
+    L.Offset = -4 * (int64_t)(Slot - NumArgRegs + 1);
+  }
+  return L;
+}
+
+// Assign a slot to every piece of every argument and return the number of
+// slots used.  A value split into several pieces (a 64-bit integer arrives
+// as low word then high word) takes consecutive slots in reverse order, so
+// that its words end up in memory order when the slots are on the stack;
+// one that needs 8-byte alignment starts at an even slot.
+template <typename ArgT>
+static unsigned assignArgSlots(const SmallVectorImpl<ArgT> &Args,
+                               SmallVectorImpl<ArgLoc> &Locs) {
+  unsigned Slot = 0;
+  for (unsigned I = 0, E = Args.size(); I != E;) {
+    unsigned N = 1;
+    if (Args[I].Flags.isSplit())
+      while (I + N < E && !Args[I + N - 1].Flags.isSplitEnd())
+        ++N;
+    if (N > 1 && Args[I].Flags.getNonZeroOrigAlign() >= Align(8))
+      Slot = alignTo(Slot, 2);
+    for (unsigned P = 0; P != N; ++P)
+      Locs.push_back(slotLoc(Slot + N - 1 - P));
+    Slot += N;
+    I += N;
+  }
+  return Slot;
+}
+
+SDValue MetagTargetLowering::LowerFormalArguments(
+    SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
+    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
+    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  auto *FuncInfo = MF.getInfo<MetagMachineFunctionInfo>();
+
+  if (IsVarArg)
+    report_fatal_error("Metag: variadic functions are not supported");
+
+  SmallVector<ArgLoc, 16> Locs;
+  assignArgSlots(Ins, Locs);
+
+  for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
+    SDValue Val;
+    if (Locs[I].isReg()) {
+      Register VReg = MF.addLiveIn(Locs[I].Reg, &Metag::GPRRegClass);
+      Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+    } else {
+      int FI = MFI.CreateFixedObject(4, Locs[I].Offset, true);
+      SDValue FIN = DAG.getFrameIndex(FI, MVT::i32);
+      Val = DAG.getLoad(MVT::i32, DL, Chain, FIN,
+                        MachinePointerInfo::getFixedStack(MF, FI));
+    }
+
+    // The caller does not widen a narrow argument, so do it here.
+    const ISD::ArgFlagsTy &Flags = Ins[I].Flags;
+    EVT ArgVT = Ins[I].ArgVT;
+    if (!Flags.isByVal() && ArgVT.isScalarInteger() &&
+        ArgVT.getSizeInBits() < 32) {
+      if (Flags.isSExt())
+        Val = DAG.getNode(ISD::SIGN_EXTEND_INREG, DL, MVT::i32, Val,
+                          DAG.getValueType(ArgVT));
+      else if (Flags.isZExt())
+        Val = DAG.getZeroExtendInReg(Val, DL, ArgVT);
+    }
+
+    // Keep the hidden struct-return pointer: it is also the result.
+    if (Flags.isSRet()) {
+      Register Reg = MF.getRegInfo().createVirtualRegister(&Metag::GPRRegClass);
+      FuncInfo->setSRetReturnReg(Reg);
+      SDValue Copy = DAG.getCopyToReg(DAG.getEntryNode(), DL, Reg, Val);
+      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Copy, Chain);
+    }
+
+    InVals.push_back(Val);
+  }
+
+  return Chain;
+}
+
+SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
+                                       SmallVectorImpl<SDValue> &InVals) const {
+  SelectionDAG &DAG = CLI.DAG;
+  SDLoc &DL = CLI.DL;
+  SmallVectorImpl<ISD::OutputArg> &Outs = CLI.Outs;
+  SmallVectorImpl<SDValue> &OutVals = CLI.OutVals;
+  SmallVectorImpl<ISD::InputArg> &Ins = CLI.Ins;
+  SDValue Chain = CLI.Chain;
+  SDValue Callee = CLI.Callee;
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+
+  CLI.IsTailCall = false;
+
+  SmallVector<ArgLoc, 16> Locs;
+  unsigned Slots = assignArgSlots(Outs, Locs);
+  unsigned NumBytes =
+      Slots > NumArgRegs ? alignTo((Slots - NumArgRegs) * 4, 8) : 0;
+
+  // An aggregate passed by value is copied into the caller's frame and its
+  // address is passed.  (GCC passes small aggregates in the slots
+  // themselves; see METAG-STATUS.md.)
+  SmallVector<SDValue, 4> ByValCopies;
+  for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+    ISD::ArgFlagsTy Flags = Outs[I].Flags;
+    if (!Flags.isByVal())
+      continue;
+    unsigned Size = Flags.getByValSize();
+    Align Alignment = Flags.getNonZeroByValAlign();
+    int FI = MFI.CreateStackObject(std::max(Size, 4u), Alignment, false);
+    SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+    Chain = DAG.getMemcpy(Chain, DL, FIPtr, OutVals[I],
+                          DAG.getConstant(Size, DL, MVT::i32), Alignment,
+                          Alignment, /*isVol=*/false, /*AlwaysInline=*/false,
+                          /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
+                          MachinePointerInfo());
+    ByValCopies.push_back(FIPtr);
+  }
+
+  Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
+
+  SmallVector<std::pair<MCRegister, SDValue>, 6> RegsToPass;
+  SmallVector<SDValue, 8> MemOpChains;
+  SDValue StackPtr;
+  unsigned NextByVal = 0;
+
+  for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+    SDValue Arg = Outs[I].Flags.isByVal() ? ByValCopies[NextByVal++]
+                                          : OutVals[I];
+    if (Locs[I].isReg()) {
+      RegsToPass.push_back({Locs[I].Reg, Arg});
+      continue;
+    }
+    // Stack slots lie just below the stack pointer, inside the area the
+    // frame reserves for outgoing arguments.
+    if (!StackPtr.getNode())
+      StackPtr = DAG.getCopyFromReg(Chain, DL, Metag::A0StP, MVT::i32);
+    SDValue Ptr = DAG.getNode(ISD::ADD, DL, MVT::i32, StackPtr,
+                              DAG.getSignedConstant(Locs[I].Offset, DL,
+                                                    MVT::i32));
+    MemOpChains.push_back(
+        DAG.getStore(Chain, DL, Arg, Ptr, MachinePointerInfo()));
+  }
+
+  if (!MemOpChains.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOpChains);
+
+  SDValue Glue;
+  for (const auto &[Reg, Val] : RegsToPass) {
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, Val, Glue);
+    Glue = Chain.getValue(1);
+  }
+
+  if (const auto *G = dyn_cast<GlobalAddressSDNode>(Callee))
+    Callee = DAG.getTargetGlobalAddress(G->getGlobal(), DL, MVT::i32);
+  else if (const auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
+    Callee = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i32);
+
+  SmallVector<SDValue, 8> Ops;
+  Ops.push_back(Chain);
+  Ops.push_back(Callee);
+  for (const auto &[Reg, Val] : RegsToPass)
+    Ops.push_back(DAG.getRegister(Reg, Val.getValueType()));
+
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  const uint32_t *Mask = TRI->getCallPreservedMask(MF, CLI.CallConv);
+  assert(Mask && "missing call-preserved mask");
+  Ops.push_back(DAG.getRegisterMask(Mask));
+
+  if (Glue.getNode())
+    Ops.push_back(Glue);
+
+  SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
+  Chain = DAG.getNode(MetagISD::CALL, DL, NodeTys, Ops);
+  Glue = Chain.getValue(1);
+
+  Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, Glue, DL);
+  Glue = Chain.getValue(1);
+
+  assert(Ins.size() <= std::size(RetRegs) && "too many result registers");
+  for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
+    Chain = DAG.getCopyFromReg(Chain, DL, RetRegs[I], MVT::i32, Glue)
+                .getValue(1);
+    Glue = Chain.getValue(2);
+    InVals.push_back(Chain.getValue(0));
+  }
+
+  return Chain;
+}
+
+bool MetagTargetLowering::CanLowerReturn(
+    CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
+    const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
+    const Type *RetTy) const {
+  // D0Re0 and D1Re0; anything larger is returned through memory.
+  return Outs.size() <= std::size(RetRegs);
+}
+
+SDValue
+MetagTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
+                                 bool IsVarArg,
+                                 const SmallVectorImpl<ISD::OutputArg> &Outs,
+                                 const SmallVectorImpl<SDValue> &OutVals,
+                                 const SDLoc &DL, SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  SDValue Glue;
+  SmallVector<SDValue, 4> RetOps(1, Chain);
+
+  assert(Outs.size() <= std::size(RetRegs) && "too many result registers");
+  for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
+    Chain = DAG.getCopyToReg(Chain, DL, RetRegs[I], OutVals[I], Glue);
+    Glue = Chain.getValue(1);
+    RetOps.push_back(DAG.getRegister(RetRegs[I], MVT::i32));
+  }
+
+  // A function with a hidden struct-return pointer hands it back in D0Re0.
+  if (MF.getFunction().hasStructRetAttr()) {
+    auto *FuncInfo = MF.getInfo<MetagMachineFunctionInfo>();
+    Register Reg = FuncInfo->getSRetReturnReg();
+    assert(Reg && "sret virtual register not created in the entry block");
+    SDValue Val = DAG.getCopyFromReg(Chain, DL, Reg, MVT::i32);
+    Chain = DAG.getCopyToReg(Chain, DL, Metag::D0Re0, Val, Glue);
+    Glue = Chain.getValue(1);
+    RetOps.push_back(DAG.getRegister(Metag::D0Re0, MVT::i32));
+  }
+
+  RetOps[0] = Chain;
+  if (Glue.getNode())
+    RetOps.push_back(Glue);
+
+  return DAG.getNode(MetagISD::RET_GLUE, DL, MVT::Other, RetOps);
+}

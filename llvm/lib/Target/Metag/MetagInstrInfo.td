@@ -1,0 +1,325 @@
+//===-- MetagInstrInfo.td - Metag instruction definitions -*- tablegen -*- ---===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Instructions are described for assembly-text output only: there are no
+// encodings.  The set is the smallest that covers integer C: move, add,
+// subtract, logic, shifts, multiply, compare, branches, call and return,
+// loads and stores with base plus offset, and 32-bit constants.
+//
+//===----------------------------------------------------------------------===//
+
+//===----------------------------------------------------------------------===//
+// Selection DAG nodes
+//===----------------------------------------------------------------------===//
+
+def SDT_MetagCall : SDTypeProfile<0, -1, [SDTCisVT<0, iPTR>]>;
+def SDT_MetagCallSeqStart
+    : SDCallSeqStart<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
+def SDT_MetagCallSeqEnd : SDCallSeqEnd<[SDTCisVT<0, i32>, SDTCisVT<1, i32>]>;
+def SDT_MetagWrapper
+    : SDTypeProfile<1, 1, [SDTCisSameAs<0, 1>, SDTCisPtrTy<0>]>;
+def SDT_MetagCmp : SDTypeProfile<0, 2, [SDTCisSameAs<0, 1>]>;
+def SDT_MetagBrCC
+    : SDTypeProfile<0, 2, [SDTCisVT<0, OtherVT>, SDTCisVT<1, i32>]>;
+def SDT_MetagSelectCC
+    : SDTypeProfile<1, 3, [SDTCisSameAs<0, 1>, SDTCisSameAs<1, 2>,
+                           SDTCisVT<3, i32>]>;
+
+def MetagRet : SDNode<"MetagISD::RET_GLUE", SDTNone,
+                      [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+def MetagCall : SDNode<"MetagISD::CALL", SDT_MetagCall,
+                       [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue,
+                        SDNPVariadic]>;
+def callseq_start : SDNode<"ISD::CALLSEQ_START", SDT_MetagCallSeqStart,
+                           [SDNPHasChain, SDNPOutGlue]>;
+def callseq_end : SDNode<"ISD::CALLSEQ_END", SDT_MetagCallSeqEnd,
+                         [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue]>;
+def MetagWrapper : SDNode<"MetagISD::Wrapper", SDT_MetagWrapper>;
+def MetagCmp : SDNode<"MetagISD::CMP", SDT_MetagCmp, [SDNPOutGlue]>;
+def MetagBrCC : SDNode<"MetagISD::BR_CC", SDT_MetagBrCC,
+                       [SDNPHasChain, SDNPInGlue]>;
+def MetagSelectCC : SDNode<"MetagISD::SELECT_CC", SDT_MetagSelectCC,
+                           [SDNPInGlue]>;
+
+//===----------------------------------------------------------------------===//
+// Operands and immediates
+//===----------------------------------------------------------------------===//
+
+// The 16-bit immediate field is either zero-extended or sign-extended (the
+// assembler picks the extend bit), so one instruction covers -32768..65535.
+def imm16 : PatLeaf<(imm), [{
+  int64_t V = N->getSExtValue();
+  return V >= -32768 && V <= 65535;
+}]>;
+
+// The three-register form with a small immediate takes 0..255.
+def imm8u : PatLeaf<(imm), [{
+  int64_t V = N->getSExtValue();
+  return V >= 0 && V <= 255;
+}]>;
+
+def NegImm : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(-N->getSExtValue(), SDLoc(N), MVT::i32);
+}]>;
+def imm8neg : PatLeaf<(imm), [{
+  int64_t V = N->getSExtValue();
+  return V >= -255 && V < 0;
+}], NegImm>;
+
+def immShift : PatLeaf<(imm), [{ return N->getZExtValue() < 32; }]>;
+
+def HI16 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant((N->getZExtValue() >> 16) & 0xffff,
+                                   SDLoc(N), MVT::i32);
+}]>;
+def LO16 : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getZExtValue() & 0xffff, SDLoc(N),
+                                   MVT::i32);
+}]>;
+def immHiOnly : PatLeaf<(imm), [{
+  return (N->getZExtValue() & 0xffff) == 0;
+}], HI16>;
+
+// Base register plus constant offset.  The offset range depends on the
+// access size, so there is one address pattern per size.
+def memop : Operand<iPTR> {
+  let PrintMethod = "printMemOperand";
+  let MIOperandInfo = (ops AllRegs, i32imm);
+}
+def addrD : ComplexPattern<iPTR, 2, "selectAddrD", [], []>;
+def addrW : ComplexPattern<iPTR, 2, "selectAddrW", [], []>;
+def addrB : ComplexPattern<iPTR, 2, "selectAddrB", [], []>;
+
+def brtarget : Operand<OtherVT>;
+def calltarget : Operand<i32>;
+def symop : Operand<i32>;
+def ccop : Operand<i32> {
+  let PrintMethod = "printCCOperand";
+}
+
+//===----------------------------------------------------------------------===//
+// Instruction classes
+//===----------------------------------------------------------------------===//
+
+class MInst<dag outs, dag ins, string asmstr, list<dag> pattern>
+    : Instruction {
+  let Namespace = "Metag";
+  let OutOperandList = outs;
+  let InOperandList = ins;
+  let AsmString = asmstr;
+  let Pattern = pattern;
+  let Size = 4;
+}
+
+class MPseudo<dag outs, dag ins, list<dag> pattern>
+    : MInst<outs, ins, "", pattern> {
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+}
+
+//===----------------------------------------------------------------------===//
+// Call-frame pseudos
+//===----------------------------------------------------------------------===//
+
+let Defs = [A0StP], Uses = [A0StP] in {
+def ADJCALLSTACKDOWN
+    : MPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+              [(callseq_start timm:$amt1, timm:$amt2)]>;
+def ADJCALLSTACKUP
+    : MPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
+              [(callseq_end timm:$amt1, timm:$amt2)]>;
+}
+
+// Address of a stack object; replaced once frame offsets are known.
+def LEAFI : MPseudo<(outs GPR:$dst), (ins memop:$addr), []> {
+  let Size = 8;
+}
+
+//===----------------------------------------------------------------------===//
+// Arithmetic and logic
+//===----------------------------------------------------------------------===//
+
+multiclass ALU<string mn, SDNode op, bit commutes> {
+  let isCommutable = commutes in
+  def rr : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                 !strconcat(mn, "\t$dst, $a, $b"),
+                 [(set GPR:$dst, (op GPR:$a, GPR:$b))]>;
+  let Constraints = "$a = $dst" in
+  def ri : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                 !strconcat(mn, "\t$dst, $a, #$imm"),
+                 [(set GPR:$dst, (op GPR:$a, imm16:$imm))]>;
+}
+
+defm ADD  : ALU<"ADD", add, 1>;
+defm SUB  : ALU<"SUB", sub, 0>;
+defm AND  : ALU<"AND", and, 1>;
+defm OR   : ALU<"OR", or, 1>;
+defm XOR  : ALU<"XOR", xor, 1>;
+defm MULD : ALU<"MULD", mul, 1>;
+
+// Three-register forms with a small immediate avoid a copy.
+let AddedComplexity = 2 in {
+def ADDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   "ADD\t$dst, $a, #$imm",
+                   [(set GPR:$dst, (add GPR:$a, imm8u:$imm))]>;
+def SUBri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   "SUB\t$dst, $a, #$imm",
+                   [(set GPR:$dst, (add GPR:$a, imm8neg:$imm))]>;
+def ANDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   "AND\t$dst, $a, #$imm",
+                   [(set GPR:$dst, (and GPR:$a, imm8u:$imm))]>;
+}
+
+def NEG : MInst<(outs GPR:$dst), (ins GPR:$a), "NEG\t$dst, $a",
+                [(set GPR:$dst, (ineg GPR:$a))]>;
+
+multiclass SHIFT<string mn, SDNode op> {
+  def rr : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+                 !strconcat(mn, "\t$dst, $a, $b"),
+                 [(set GPR:$dst, (op GPR:$a, GPR:$b))]>;
+  def ri : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                 !strconcat(mn, "\t$dst, $a, #$imm"),
+                 [(set GPR:$dst, (op GPR:$a, immShift:$imm))]>;
+}
+
+defm LSL : SHIFT<"LSL", shl>;
+defm LSR : SHIFT<"LSR", srl>;
+defm ASR : SHIFT<"ASR", sra>;
+
+def XSDB : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDB\t$dst, $a",
+                 [(set GPR:$dst, (sext_inreg GPR:$a, i8))]>;
+def XSDW : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDW\t$dst, $a",
+                 [(set GPR:$dst, (sext_inreg GPR:$a, i16))]>;
+
+// Add or subtract a constant in any unit: stack-pointer and scratch
+// arithmetic emitted by frame lowering.
+let Constraints = "$a = $dst" in {
+def ADDxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
+                  "ADD\t$dst, $a, #$imm", []>;
+def SUBxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
+                  "SUB\t$dst, $a, #$imm", []>;
+}
+// Data register = stack pointer - (0..255).
+def SUBsp : MInst<(outs GPR:$dst), (ins AllRegs:$a, i32imm:$imm),
+                  "SUB\t$dst, $a, #$imm", []>;
+
+//===----------------------------------------------------------------------===//
+// Moves and constants
+//===----------------------------------------------------------------------===//
+
+let isMoveReg = 1 in
+def MOVrr : MInst<(outs AllRegs:$dst), (ins AllRegs:$src),
+                  "MOV\t$dst, $src", []>;
+
+let isMoveImm = 1, isReMaterializable = 1, isAsCheapAsAMove = 1 in {
+def MOVri : MInst<(outs GPR:$dst), (ins i32imm:$imm), "MOV\t$dst, #$imm",
+                  [(set GPR:$dst, imm16:$imm)]>;
+// Sets the high half; the low half becomes zero.
+def MOVTri : MInst<(outs GPR:$dst), (ins i32imm:$imm), "MOVT\t$dst, #$imm",
+                   [(set GPR:$dst, immHiOnly:$imm)]>;
+}
+
+// Any other 32-bit constant: high half, then add the low half.
+def : Pat<(i32 imm:$v), (ADDri (MOVTri (HI16 imm:$v)), (LO16 imm:$v))>;
+
+// Address of a symbol, in the same two steps.
+def MOVThi : MInst<(outs GPR:$dst), (ins symop:$sym),
+                   "MOVT\t$dst, #HI($sym)", []>;
+let Constraints = "$a = $dst" in
+def ADDlo : MInst<(outs GPR:$dst), (ins GPR:$a, symop:$sym),
+                  "ADD\t$dst, $a, #LO($sym)", []>;
+
+def : Pat<(MetagWrapper tglobaladdr:$s),
+          (ADDlo (MOVThi tglobaladdr:$s), tglobaladdr:$s)>;
+def : Pat<(MetagWrapper texternalsym:$s),
+          (ADDlo (MOVThi texternalsym:$s), texternalsym:$s)>;
+def : Pat<(MetagWrapper tblockaddress:$s),
+          (ADDlo (MOVThi tblockaddress:$s), tblockaddress:$s)>;
+def : Pat<(MetagWrapper tjumptable:$s),
+          (ADDlo (MOVThi tjumptable:$s), tjumptable:$s)>;
+def : Pat<(MetagWrapper tconstpool:$s),
+          (ADDlo (MOVThi tconstpool:$s), tconstpool:$s)>;
+
+//===----------------------------------------------------------------------===//
+// Loads and stores
+//===----------------------------------------------------------------------===//
+
+let canFoldAsLoad = 1, mayLoad = 1 in {
+def GETD : MInst<(outs AllRegs:$dst), (ins memop:$addr),
+                 "GETD\t$dst, $addr", []>;
+def GETW : MInst<(outs GPR:$dst), (ins memop:$addr), "GETW\t$dst, $addr",
+                 [(set GPR:$dst, (zextloadi16 addrW:$addr))]>;
+def GETB : MInst<(outs GPR:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
+                 [(set GPR:$dst, (zextloadi8 addrB:$addr))]>;
+}
+
+let mayStore = 1 in {
+def SETD : MInst<(outs), (ins AllRegs:$src, memop:$addr),
+                 "SETD\t$addr, $src", []>;
+def SETW : MInst<(outs), (ins GPR:$src, memop:$addr), "SETW\t$addr, $src",
+                 [(truncstorei16 GPR:$src, addrW:$addr)]>;
+def SETB : MInst<(outs), (ins GPR:$src, memop:$addr), "SETB\t$addr, $src",
+                 [(truncstorei8 GPR:$src, addrB:$addr)]>;
+}
+
+def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
+def : Pat<(store GPR:$src, addrD:$addr), (SETD GPR:$src, addrD:$addr)>;
+
+def : Pat<(extloadi16 addrW:$addr), (GETW addrW:$addr)>;
+def : Pat<(extloadi8 addrB:$addr), (GETB addrB:$addr)>;
+def : Pat<(sextloadi16 addrW:$addr), (XSDW (GETW addrW:$addr))>;
+def : Pat<(sextloadi8 addrB:$addr), (XSDB (GETB addrB:$addr))>;
+
+//===----------------------------------------------------------------------===//
+// Compare, branch, select
+//===----------------------------------------------------------------------===//
+
+let Defs = [CC] in {
+def CMPrr : MInst<(outs), (ins GPR:$a, GPR:$b), "CMP\t$a, $b",
+                  [(MetagCmp GPR:$a, GPR:$b)]>;
+def CMPri : MInst<(outs), (ins GPR:$a, i32imm:$imm), "CMP\t$a, #$imm",
+                  [(MetagCmp GPR:$a, imm16:$imm)]>;
+}
+
+let isBranch = 1, isTerminator = 1 in {
+let isBarrier = 1 in
+def B : MInst<(outs), (ins brtarget:$dst), "B\t$dst", [(br bb:$dst)]>;
+
+let Uses = [CC] in
+def Bcc : MInst<(outs), (ins brtarget:$dst, ccop:$cc), "B$cc\t$dst",
+                [(MetagBrCC bb:$dst, imm:$cc)]>;
+
+let isBarrier = 1, isIndirectBranch = 1 in
+def BRIND : MInst<(outs), (ins GPR:$r), "MOV\tPC, $r", [(brind GPR:$r)]>;
+}
+
+// Becomes a conditional branch around a copy.
+let usesCustomInserter = 1, Uses = [CC] in
+def SELECT : MPseudo<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i32imm:$cc),
+                     [(set GPR:$dst,
+                           (MetagSelectCC GPR:$t, GPR:$f, imm:$cc))]>;
+
+//===----------------------------------------------------------------------===//
+// Call and return
+//===----------------------------------------------------------------------===//
+
+let isCall = 1, Defs = [D1RtP, CC] in {
+def CALLR : MInst<(outs), (ins calltarget:$dst), "CALLR\tD1RtP, $dst", []>;
+// An indirect call swaps the target, placed in D1RtP, with the PC.
+def CALLreg : MInst<(outs), (ins GPR:$r),
+                    "MOV\tD1RtP, $r\n\tSWAP\tPC, D1RtP",
+                    [(MetagCall GPR:$r)]> {
+  let Size = 8;
+}
+}
+
+def : Pat<(MetagCall tglobaladdr:$dst), (CALLR tglobaladdr:$dst)>;
+def : Pat<(MetagCall texternalsym:$dst), (CALLR texternalsym:$dst)>;
+
+let isReturn = 1, isTerminator = 1, isBarrier = 1 in
+def RET : MInst<(outs), (ins), "MOV\tPC, D1RtP", [(MetagRet)]>;
