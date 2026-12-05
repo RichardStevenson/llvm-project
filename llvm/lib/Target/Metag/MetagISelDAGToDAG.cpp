@@ -43,6 +43,7 @@ private:
     return false;
   }
 
+  bool selectPostIncLoad(SDNode *N);
   bool selectAddr(SDValue Addr, SDValue &Base, SDValue &Offset, int64_t Scale);
   bool selectAddrD(SDValue Addr, SDValue &Base, SDValue &Offset) {
     return selectAddr(Addr, Base, Offset, 4);
@@ -113,6 +114,43 @@ bool MetagDAGToDAGISel::selectAddr(SDValue Addr, SDValue &Base,
   return true;
 }
 
+// A load that moves its base register on (GETxpi); a sign-extending one
+// adds XSDx.  Which loads may do this is decided in
+// MetagTargetLowering::getPostIndexedAddressParts.
+bool MetagDAGToDAGISel::selectPostIncLoad(SDNode *N) {
+  auto *LD = cast<LoadSDNode>(N);
+  if (LD->getAddressingMode() != ISD::POST_INC)
+    return false;
+  unsigned Opc, Ext = 0;
+  EVT MemVT = LD->getMemoryVT();
+  bool Sext = LD->getExtensionType() == ISD::SEXTLOAD;
+  if (MemVT == MVT::i32) {
+    Opc = Metag::GETDpi;
+  } else if (MemVT == MVT::i16) {
+    Opc = Metag::GETWpi;
+    Ext = Sext ? Metag::XSDW : 0;
+  } else if (MemVT == MVT::i8) {
+    Opc = Metag::GETBpi;
+    Ext = Sext ? Metag::XSDB : 0;
+  } else {
+    return false;
+  }
+  SDLoc DL(N);
+  int64_t Inc = cast<ConstantSDNode>(LD->getOffset())->getSExtValue();
+  MachineSDNode *MN = CurDAG->getMachineNode(
+      Opc, DL, MVT::i32, MVT::i32, MVT::Other, LD->getBasePtr(),
+      CurDAG->getSignedTargetConstant(Inc, DL, MVT::i32), LD->getChain());
+  CurDAG->setNodeMemRefs(MN, {LD->getMemOperand()});
+  SDValue Val(MN, 0);
+  if (Ext)
+    Val = SDValue(CurDAG->getMachineNode(Ext, DL, MVT::i32, Val), 0);
+  ReplaceUses(SDValue(N, 0), Val);
+  ReplaceUses(SDValue(N, 1), SDValue(MN, 1));
+  ReplaceUses(SDValue(N, 2), SDValue(MN, 2));
+  CurDAG->RemoveDeadNode(N);
+  return true;
+}
+
 void MetagDAGToDAGISel::Select(SDNode *Node) {
   SDLoc DL(Node);
 
@@ -124,6 +162,10 @@ void MetagDAGToDAGISel::Select(SDNode *Node) {
 
   switch (Node->getOpcode()) {
   default:
+    break;
+  case ISD::LOAD:
+    if (selectPostIncLoad(Node))
+      return;
     break;
   case ISD::FrameIndex: {
     // The address of a stack object.

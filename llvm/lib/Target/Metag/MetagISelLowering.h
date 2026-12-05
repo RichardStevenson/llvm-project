@@ -35,6 +35,12 @@ public:
                             bool MathUsed) const override {
     return false;
   }
+  // Post-increment loads and stores: base + a constant of the access size's
+  // multiples, -32 to 31 of them.
+  bool getPostIndexedAddressParts(SDNode *N, SDNode *Op, SDValue &Base,
+                                  SDValue &Offset, ISD::MemIndexedMode &AM,
+                                  SelectionDAG &DAG) const override;
+
   void ReplaceNodeResults(SDNode *N, SmallVectorImpl<SDValue> &Results,
                           SelectionDAG &DAG) const override;
 

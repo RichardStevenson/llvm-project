@@ -306,6 +306,39 @@ def SETB : MInst<(outs), (ins DR:$src, memop:$addr), "SETB\t$addr, $src",
 }
 
 
+// Post-increment: after the access the base register moves on by a
+// constant, a multiple of the access size from -32 to 31 times it.  The
+// assembler writes [Rb+#4++] for a word as [Rb++].
+class postInc<int Size> : PatLeaf<(imm), "{ int64_t V = N->getSExtValue(); "
+    "return V != 0 && V % " # Size # " == 0 && V >= -32 * " # Size #
+    " && V < 32 * " # Size # "; }">;
+def postIncD : postInc<4>;
+def postIncW : postInc<2>;
+def postIncB : postInc<1>;
+
+let mayLoad = 1, Constraints = "$base = $wb" in {
+def GETDpi : MInst<(outs DR:$dst, DR:$wb), (ins DR:$base, i32imm:$inc),
+                   "GETD\t$dst, [$base+#$inc++]", []>;
+def GETWpi : MInst<(outs DR:$dst, DR:$wb), (ins DR:$base, i32imm:$inc),
+                   "GETW\t$dst, [$base+#$inc++]", []>;
+def GETBpi : MInst<(outs DR:$dst, DR:$wb), (ins DR:$base, i32imm:$inc),
+                   "GETB\t$dst, [$base+#$inc++]", []>;
+}
+let mayStore = 1, Constraints = "$base = $wb" in {
+def SETDpi : MInst<(outs DR:$wb), (ins DR:$src, DR:$base, i32imm:$inc),
+                   "SETD\t[$base+#$inc++], $src",
+                   [(set DR:$wb, (post_store DR:$src, DR:$base,
+                                             postIncD:$inc))]>;
+def SETWpi : MInst<(outs DR:$wb), (ins DR:$src, DR:$base, i32imm:$inc),
+                   "SETW\t[$base+#$inc++], $src",
+                   [(set DR:$wb, (post_truncsti16 DR:$src, DR:$base,
+                                                  postIncW:$inc))]>;
+def SETBpi : MInst<(outs DR:$wb), (ins DR:$src, DR:$base, i32imm:$inc),
+                   "SETB\t[$base+#$inc++], $src",
+                   [(set DR:$wb, (post_truncsti8 DR:$src, DR:$base,
+                                                 postIncB:$inc))]>;
+}
+
 def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
 def : Pat<(store DR:$src, addrD:$addr), (SETD DR:$src, addrD:$addr)>;
 

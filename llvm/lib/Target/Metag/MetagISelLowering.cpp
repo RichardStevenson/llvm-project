@@ -115,8 +115,40 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   setMinimumJumpTableEntries(INT_MAX);
   setMaxAtomicSizeInBitsSupported(0);
 
+  // Loads and stores that move the base register on after the access.
+  for (MVT VT : {MVT::i8, MVT::i16, MVT::i32}) {
+    setIndexedLoadAction(ISD::POST_INC, VT, Legal);
+    setIndexedStoreAction(ISD::POST_INC, VT, Legal);
+  }
+
   // The hardware loop's intrinsics, before they are legalised.
   setTargetDAGCombine({ISD::BRCOND, ISD::BR_CC, ISD::INTRINSIC_VOID});
+}
+
+bool MetagTargetLowering::getPostIndexedAddressParts(
+    SDNode *N, SDNode *Op, SDValue &Base, SDValue &Offset,
+    ISD::MemIndexedMode &AM, SelectionDAG &DAG) const {
+  EVT VT;
+  if (auto *LD = dyn_cast<LoadSDNode>(N))
+    VT = LD->getMemoryVT();
+  else if (auto *ST = dyn_cast<StoreSDNode>(N))
+    VT = ST->getMemoryVT();
+  else
+    return false;
+  if (VT != MVT::i8 && VT != MVT::i16 && VT != MVT::i32)
+    return false;
+  if (Op->getOpcode() != ISD::ADD)
+    return false;
+  auto *C = dyn_cast<ConstantSDNode>(Op->getOperand(1));
+  if (!C)
+    return false;
+  int64_t Size = VT.getStoreSize(), V = C->getSExtValue();
+  if (V == 0 || V % Size != 0 || V < -32 * Size || V >= 32 * Size)
+    return false;
+  Base = Op->getOperand(0);
+  Offset = DAG.getSignedConstant(V, SDLoc(N), MVT::i32);
+  AM = ISD::POST_INC;
+  return true;
 }
 
 //===----------------------------------------------------------------------===//

@@ -24,8 +24,7 @@
 ; CHECK-NEXT:  B{{[[:space:]]+}}.LBB0_7
 ; CHECK-NEXT: 1:
 ; CHECK-NEXT: .LBB0_6:
-; CHECK:       SETB{{[[:space:]]+}}[D1Ar1], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar1, D1Ar1, #1
+; CHECK:       SETB{{[[:space:]]+}}[D1Ar1+#1++], D0Re0
 ; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB0_6
 ; CHECK-NEXT: .LBB0_7:
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
@@ -125,9 +124,8 @@ end:
 ; CHECK-NEXT: .LBB3_2:
 ; CHECK:       CMP{{[[:space:]]+}}D0Ar2, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB3_3
-; CHECK:       GETD{{[[:space:]]+}}D1Re0, [D1Ar1]
+; CHECK:       GETD{{[[:space:]]+}}D1Re0, [D1Ar1+#4++]
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar1, D1Ar1, #4
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Ar2, D0Ar2, #1
 ; CHECK-NEXT:  B{{[[:space:]]+}}.LBB3_2
 ; CHECK-NEXT: .LBB3_3:
