@@ -17,6 +17,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/PassRegistry.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Transforms/Scalar.h"
 #include <optional>
 
 using namespace llvm;
@@ -58,6 +59,7 @@ public:
     return getTM<MetagTargetMachine>();
   }
 
+  void addIRPasses() override;
   bool addPreISel() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
@@ -73,6 +75,17 @@ MachineFunctionInfo *MetagTargetMachine::createMachineFunctionInfo(
     const TargetSubtargetInfo *STI) const {
   return MetagMachineFunctionInfo::create<MetagMachineFunctionInfo>(Allocator,
                                                                     F, STI);
+}
+
+void MetagPassConfig::addIRPasses() {
+  TargetPassConfig::addIRPasses();
+  // Loop strength reduction writes a loop's exit values again from the
+  // last turn's operands (for example the product of the last turn
+  // computed once more after the loop), which keeps those operands live
+  // around the loop; common subexpressions bring back the values made in
+  // the loop.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createEarlyCSEPass());
 }
 
 TargetTransformInfo

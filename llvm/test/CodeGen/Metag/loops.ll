@@ -2,7 +2,9 @@
 ; See https://llvm.org/LICENSE.txt for license information.
 ; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 ;
-; Loops: the shapes of the speed kernels, kept short.
+; Loops: the shapes of the speed kernels, kept short.  The exit value of the
+; product is the one made in the loop (EarlyCSE after loop strength
+; reduction), not computed again after it.
 ;
 ; RUN: llc -mtriple=metag -O2 < %s | FileCheck %s
 
@@ -14,20 +16,15 @@
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB0_1
 ; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #1
-; CHECK-NEXT:  MOVT{{[[:space:]]+}}D0Re0, #40503
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #31153
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
+; CHECK-NEXT:  MOVT{{[[:space:]]+}}D1Re0, #40503
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #31153
 ; CHECK-NEXT: .LBB0_3:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Re0
-; CHECK-NEXT:  MULD{{[[:space:]]+}}D1Re0, D0Ar2, D0Re0
+; CHECK:       MULD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #1
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, D1Ar1
-; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB0_3
-; CHECK:       MOVT{{[[:space:]]+}}D0Re0, #40503
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #31153
-; CHECK-NEXT:  MULD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB0_3
+; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 ; CHECK-NEXT: .LBB0_1:
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP

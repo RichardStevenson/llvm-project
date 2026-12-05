@@ -41,6 +41,7 @@ add_llvm_target(MetagCodeGen
   MC
   MetagDesc
   MetagInfo
+  Scalar
   SelectionDAG
   Support
   Target
