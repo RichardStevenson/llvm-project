@@ -146,13 +146,13 @@ def LEAFI : MPseudo<(outs DR:$dst), (ins memop:$addr), []> {
 
 multiclass ALU<string mn, SDNode op, bit commutes> {
   let isCommutable = commutes in
-  def rr : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+  def rr : MInst<(outs DR:$dst), (ins DR:$a, DR:$b),
                  !strconcat(mn, "\t$dst, $a, $b"),
-                 [(set GPR:$dst, (op GPR:$a, GPR:$b))]>;
+                 [(set DR:$dst, (op DR:$a, DR:$b))]>;
   let Constraints = "$a = $dst" in
-  def ri : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+  def ri : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                  !strconcat(mn, "\t$dst, $a, #$imm"),
-                 [(set GPR:$dst, (op GPR:$a, imm16:$imm))]>;
+                 [(set DR:$dst, (op DR:$a, imm16:$imm))]>;
 }
 
 defm ADD  : ALU<"ADD", add, 1>;
@@ -165,15 +165,17 @@ defm MULD : ALU<"MULD", mul, 1>;
 // The same operations also setting the condition flags from the result.
 // Nothing selects these; the peephole pass puts one in place of an
 // operation whose result is then compared with zero.
-multiclass ALUS<string mn> {
+// SrcRC is the class of the two sources of the register form: a shift by a
+// register needs both in one unit.
+multiclass ALUS<string mn, RegisterClass SrcRC = DR> {
   let Defs = [CC] in {
-  def rrS : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+  def rrS : MInst<(outs DR:$dst), (ins SrcRC:$a, SrcRC:$b),
                   !strconcat(mn, "\t$dst, $a, $b"), []>;
   let Constraints = "$a = $dst" in
-  def riS : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+  def riS : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                   !strconcat(mn, "\t$dst, $a, #$imm"), []>;
   // Three registers with a small immediate, or a shift count.
-  def ri8S : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+  def ri8S : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                    !strconcat(mn, "\t$dst, $a, #$imm"), []>;
   }
 }
@@ -182,41 +184,44 @@ defm SUB : ALUS<"SUBS">;
 defm AND : ALUS<"ANDS">;
 defm OR  : ALUS<"ORS">;
 defm XOR : ALUS<"XORS">;
-defm LSL : ALUS<"LSLS">;
-defm LSR : ALUS<"LSRS">;
-defm ASR : ALUS<"ASRS">;
+defm LSL : ALUS<"LSLS", GPR>;
+defm LSR : ALUS<"LSRS", GPR>;
+defm ASR : ALUS<"ASRS", GPR>;
 
 // Three-register forms with a small immediate avoid a copy.
 let AddedComplexity = 2 in {
-def ADDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+def ADDri8 : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                    "ADD\t$dst, $a, #$imm",
-                   [(set GPR:$dst, (add GPR:$a, imm8u:$imm))]>;
-def SUBri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   [(set DR:$dst, (add DR:$a, imm8u:$imm))]>;
+def SUBri8 : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                    "SUB\t$dst, $a, #$imm",
-                   [(set GPR:$dst, (add GPR:$a, imm8neg:$imm))]>;
-def ANDri8 : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                   [(set DR:$dst, (add DR:$a, imm8neg:$imm))]>;
+def ANDri8 : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                    "AND\t$dst, $a, #$imm",
-                   [(set GPR:$dst, (and GPR:$a, imm8u:$imm))]>;
+                   [(set DR:$dst, (and DR:$a, imm8u:$imm))]>;
 }
 
-def NEG : MInst<(outs GPR:$dst), (ins GPR:$a), "NEG\t$dst, $a",
-                [(set GPR:$dst, (ineg GPR:$a))]>;
+def NEG : MInst<(outs DR:$dst), (ins DR:$a), "NEG\t$dst, $a",
+                [(set DR:$dst, (ineg DR:$a))]>;
 let Defs = [CC] in
-def NEGS : MInst<(outs GPR:$dst), (ins GPR:$a), "NEGS\t$dst, $a", []>;
+def NEGS : MInst<(outs DR:$dst), (ins DR:$a), "NEGS\t$dst, $a", []>;
 
+// By a register: both sources in one unit (D0 here), the result in either.
+// By a constant: any units.
 multiclass SHIFT<string mn, SDNode op> {
-  def rr : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
+  def rr : MInst<(outs DR:$dst), (ins GPR:$a, GPR:$b),
                  !strconcat(mn, "\t$dst, $a, $b"),
-                 [(set GPR:$dst, (op GPR:$a, GPR:$b))]>;
-  def ri : MInst<(outs GPR:$dst), (ins GPR:$a, i32imm:$imm),
+                 [(set DR:$dst, (op GPR:$a, GPR:$b))]>;
+  def ri : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                  !strconcat(mn, "\t$dst, $a, #$imm"),
-                 [(set GPR:$dst, (op GPR:$a, immShift:$imm))]>;
+                 [(set DR:$dst, (op DR:$a, immShift:$imm))]>;
 }
 
 defm LSL : SHIFT<"LSL", shl>;
 defm LSR : SHIFT<"LSR", srl>;
 defm ASR : SHIFT<"ASR", sra>;
 
+// Source and destination in one unit (D0 here).
 def XSDB : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDB\t$dst, $a",
                  [(set GPR:$dst, (sext_inreg GPR:$a, i8))]>;
 def XSDW : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDW\t$dst, $a",
@@ -364,16 +369,16 @@ def MGETL4 : MInst<(outs AllRegs:$a, AllRegs:$b, AllRegs:$c, AllRegs:$d,
 //===----------------------------------------------------------------------===//
 
 let Defs = [CC] in {
-def CMPrr : MInst<(outs), (ins GPR:$a, GPR:$b), "CMP\t$a, $b",
-                  [(MetagCmp GPR:$a, GPR:$b)]>;
-def CMPri : MInst<(outs), (ins GPR:$a, i32imm:$imm), "CMP\t$a, #$imm",
-                  [(MetagCmp GPR:$a, imm16:$imm)]>;
+def CMPrr : MInst<(outs), (ins DR:$a, DR:$b), "CMP\t$a, $b",
+                  [(MetagCmp DR:$a, DR:$b)]>;
+def CMPri : MInst<(outs), (ins DR:$a, i32imm:$imm), "CMP\t$a, #$imm",
+                  [(MetagCmp DR:$a, imm16:$imm)]>;
 }
 
 // Flags of (a AND b) without a result.
 let Defs = [CC] in {
-def TSTrr : MInst<(outs), (ins GPR:$a, GPR:$b), "TST\t$a, $b", []>;
-def TSTri : MInst<(outs), (ins GPR:$a, i32imm:$imm), "TST\t$a, #$imm", []>;
+def TSTrr : MInst<(outs), (ins DR:$a, DR:$b), "TST\t$a, $b", []>;
+def TSTri : MInst<(outs), (ins DR:$a, i32imm:$imm), "TST\t$a, #$imm", []>;
 }
 
 let isBranch = 1, isTerminator = 1 in {
@@ -401,9 +406,9 @@ let Uses = [CC], Constraints = "$old = $dst" in {
 def MOVcc : MInst<(outs AllRegs:$dst),
                   (ins AllRegs:$old, AllRegs:$src, ccop:$cc),
                   "MOV$cc\t$dst, $src", []>;
-def ADDcc : MInst<(outs GPR:$dst), (ins GPR:$old, i32imm:$imm, ccop:$cc),
+def ADDcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
                   "ADD$cc\t$dst, $old, #$imm", []>;
-def SUBcc : MInst<(outs GPR:$dst), (ins GPR:$old, i32imm:$imm, ccop:$cc),
+def SUBcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
                   "SUB$cc\t$dst, $old, #$imm", []>;
 }
 

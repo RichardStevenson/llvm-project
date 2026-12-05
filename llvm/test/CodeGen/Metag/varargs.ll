@@ -158,8 +158,8 @@ define double @vaarg_fp(i32 %n, ...) {
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Ar2, #255
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Ar3]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Re0, [D1Ar3]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Re0, D0Re0
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #24
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @vaarg_small(i32 %n, ...) {

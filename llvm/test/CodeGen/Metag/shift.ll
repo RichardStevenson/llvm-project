@@ -31,8 +31,7 @@ define i32 @ashr(i32 %a, i32 %b) {
   ret i32 %r
 }
 ; CHECK-LABEL: _shli:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, #7
+; CHECK:       LSL{{[[:space:]]+}}D0Re0, D1Ar1, #7
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @shli(i32 %a) {
   %r = shl i32 %a, 7

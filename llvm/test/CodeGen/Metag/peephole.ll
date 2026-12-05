@@ -13,8 +13,7 @@ declare void @sink(i32)
 ; An AND made only to be tested is a TST, and the choice between two
 ; constants is a conditional SUB.
 ; CHECK-LABEL: _test_bit:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  TST{{[[:space:]]+}}D0Re0, #16
+; CHECK:       TST{{[[:space:]]+}}D1Ar1, #16
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #3
 ; CHECK-NEXT:  ADDEQ{{[[:space:]]+}}D0Re0, D0Re0, #4
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
@@ -28,8 +27,7 @@ define i32 @test_bit(i32 %x) {
 ; The AND result is also wanted: ANDS.
 ; CHECK-LABEL: _and_kept:
 ; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  ANDS{{[[:space:]]+}}D0.5, D0Re0, D0Ar2
+; CHECK-NEXT:  ANDS{{[[:space:]]+}}D0.5, D1Ar1, D0Ar2
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB1_1
 ; CHECK:       MOV{{[[:space:]]+}}D1Ar1, D0.5
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _sink
@@ -55,8 +53,7 @@ other:
 ; A subtraction whose result is tested for zero: SUBS.
 ; CHECK-LABEL: _sub_zero:
 ; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SUBS{{[[:space:]]+}}D0.5, D0Re0, #100
+; CHECK-NEXT:  SUBS{{[[:space:]]+}}D0.5, D1Ar1, #100
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB2_1
 ; CHECK:       MOV{{[[:space:]]+}}D1Ar1, D0.5
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _sink
@@ -83,8 +80,7 @@ other:
 ; only "zero or not" the way a comparison with zero does.
 ; CHECK-LABEL: _sub_sign:
 ; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0.5, D0Re0, #100
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0.5, D1Ar1, #100
 ; CHECK-NEXT:  CMP{{[[:space:]]+}}D0.5, #-1
 ; CHECK-NEXT:  BLE{{[[:space:]]+}}.LBB3_1
 ; CHECK:       MOV{{[[:space:]]+}}D1Ar1, D0.5
@@ -110,9 +106,8 @@ other:
 
 ; A truth value: 1, then a conditional SUB.
 ; CHECK-LABEL: _truth:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar4, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar4, D0Ar2
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, #1
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Ar1, D0Ar2
 ; CHECK-NEXT:  SUBGE{{[[:space:]]+}}D0Re0, D0Re0, #1
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @truth(i32 %x, i32 %y) {
@@ -123,8 +118,7 @@ define i32 @truth(i32 %x, i32 %y) {
 
 ; A choice between two registers: a conditional MOV.
 ; CHECK-LABEL: _choose:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
+; CHECK:       CMP{{[[:space:]]+}}D1Ar1, D0Ar2
 ; CHECK-NEXT:  MOVLE{{[[:space:]]+}}D1Ar3, D0Ar2
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar3
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
@@ -136,9 +130,8 @@ define i32 @choose(i32 %x, i32 %y, i32 %z) {
 
 ; Constants too far apart for a conditional ADD keep the branch.
 ; CHECK-LABEL: _far_apart:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1000
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar2, #4
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, #1000
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Ar1, #4
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB6_2
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, #7
 ; CHECK-NEXT: .LBB6_2:

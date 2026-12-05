@@ -58,8 +58,8 @@ define i32 @stackargs(i32 %a) {
 }
 ; CHECK-LABEL: _incoming:
 ; CHECK:       GETD{{[[:space:]]+}}D0Re0, [A0StP+#-8]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [A0StP+#-4]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Re0, [A0StP+#-4]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Re0, D0Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @incoming(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, i32 %h) {
   %r = add i32 %g, %h
@@ -75,15 +75,14 @@ define i64 @wide(i64 %a, i32 %b) {
   ret i64 %r
 }
 ; CHECK-LABEL: _add64:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar6, D1Ar3
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar1
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #1
+; CHECK:       ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #1
 ; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  SUBHS{{[[:space:]]+}}D0Ar4, D0Ar4, #1
-; CHECK:       ADD{{[[:space:]]+}}D0Ar2, D0FrT, D0Ar6
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0Ar2, D0Ar4
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, D0Ar2
+; CHECK-NEXT:  BLO{{[[:space:]]+}}.LBB5_2
+; CHECK:       MOV{{[[:space:]]+}}D1Re0, #0
+; CHECK-NEXT: .LBB5_2:
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D1Ar1, D1Ar3
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D0Ar2, D1Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i64 @add64(i64 %a, i64 %b) {
   %r = add i64 %a, %b

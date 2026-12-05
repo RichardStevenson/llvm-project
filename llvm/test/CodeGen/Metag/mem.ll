@@ -33,9 +33,8 @@ define void @store(ptr %p, i32 %v) {
   ret void
 }
 ; CHECK-LABEL: _loadfar:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #4000
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D0Re0]
+; CHECK:       ADD{{[[:space:]]+}}D1Ar1, D1Ar1, #4000
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Ar1]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @loadfar(ptr %p) {
   %q = getelementptr i32, ptr %p, i32 1000

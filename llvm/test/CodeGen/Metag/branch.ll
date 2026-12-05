@@ -7,10 +7,10 @@
 ; RUN: llc -mtriple=metag < %s | FileCheck %s
 
 ; CHECK-LABEL: _max:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
+; CHECK:       CMP{{[[:space:]]+}}D1Ar1, D0Ar2
 ; CHECK-NEXT:  BLE{{[[:space:]]+}}.LBB0_2
-; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 ; CHECK-NEXT: .LBB0_2:
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
@@ -23,19 +23,18 @@ f:
   ret i32 %b
 }
 ; CHECK-LABEL: _umin:
+; CHECK:       CMP{{[[:space:]]+}}D1Ar1, D0Ar2
+; CHECK-NEXT:  MOVHS{{[[:space:]]+}}D1Ar1, D0Ar2
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  MOVHS{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @umin(i32 %a, i32 %b) {
   %c = icmp ult i32 %a, %b
   %r = select i1 %c, i32 %a, i32 %b
   ret i32 %r
 }
 ; CHECK-LABEL: _iszero:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar2, #0
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, #1
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Ar1, #0
 ; CHECK-NEXT:  SUBNE{{[[:space:]]+}}D0Re0, D0Re0, #1
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @iszero(i32 %a) {
@@ -44,13 +43,12 @@ define i32 @iszero(i32 %a) {
   ret i32 %r
 }
 ; CHECK-LABEL: _count:
-; CHECK:       MOV{{[[:space:]]+}}D0Ar2, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #0
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, #0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #0
 ; CHECK-NEXT: .LBB3_1:
-; CHECK:       ADD{{[[:space:]]+}}D0Re0, D0Re0, D0Ar4
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar4, D0Ar4, #1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar2, D0Ar4
+; CHECK:       ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #1
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Ar1, D1Re0
 ; CHECK-NEXT:  BNE{{[[:space:]]+}}.LBB3_1
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @count(i32 %n) {

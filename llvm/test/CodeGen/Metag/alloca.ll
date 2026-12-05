@@ -12,28 +12,28 @@ declare i32 @ext8(i32, i32, i32, i32, i32, i32, i32, i32)
 ; The stack pointer rises before anything is stored, the size is rounded to 8, and the block is not handed out until the stack pointer has moved past it.
 define i32 @vla(i32 %n) {
 ; CHECK-LABEL: _vla:
-; CHECK:       ADD A0StP, A0StP, #16
-; CHECK-NEXT:  SETD [A0StP+#-8], A0FrP
-; CHECK-NEXT:  MOV A0FrP, A0StP
-; CHECK-NEXT:  SUB A0FrP, A0FrP, #16
-; CHECK-NEXT:  SETD [A0FrP+#4], D0.5
-; CHECK-NEXT:  SETD [A0FrP], D1RtP
-; CHECK:       LSL D0Re0, D0Re0, #2
-; CHECK-NEXT:  ADD D0Re0, D0Re0, #7
-; CHECK-NEXT:  AND D0Re0, D0Re0, #-8
-; CHECK-NEXT:  MOV D0.5, A0StP
-; CHECK-NEXT:  ADD D0Re0, D0.5, D0Re0
-; CHECK-NEXT:  MOV A0StP, D0Re0
-; CHECK-NEXT:  MOV D1Ar1, D0.5
-; CHECK-NEXT:  CALLR D1RtP, _use
-; CHECK-NEXT:  GETD D0Re0, [D0.5]
-; CHECK-NEXT:  GETD D1RtP, [A0FrP]
-; CHECK-NEXT:  GETD D0.5, [A0FrP+#4]
-; CHECK-NEXT:  MOV A0StP, A0FrP
-; CHECK-NEXT:  ADD A0StP, A0StP, #16
-; CHECK-NEXT:  GETD A0FrP, [A0StP+#-8]
-; CHECK-NEXT:  SUB A0StP, A0StP, #16
-; CHECK-NEXT:  MOV PC, D1RtP
+; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], A0FrP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0FrP, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0FrP, A0FrP, #16
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP+#4], D0.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP], D1RtP
+; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D1Ar1, #2
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #7
+; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Re0, #-8
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.5, A0StP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.5, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0.5
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D0.5]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0FrP]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0FrP+#4]
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, A0FrP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  GETD{{[[:space:]]+}}A0FrP, [A0StP+#-8]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
   %a = alloca i32, i32 %n
   call void @use(ptr %a)
   %v = load i32, ptr %a
@@ -43,15 +43,25 @@ define i32 @vla(i32 %n) {
 ; More alignment than the stack has: the block starts at the next boundary.
 define void @over(i32 %n) {
 ; CHECK-LABEL: _over:
-; CHECK:       ADD D0Re0, D0Re0, #7
-; CHECK-NEXT:  AND D0Re0, D0Re0, #-8
-; CHECK-NEXT:  MOV D0Ar2, A0StP
-; CHECK-NEXT:  ADD D0Ar2, D0Ar2, #31
-; CHECK-NEXT:  AND D0Ar2, D0Ar2, #-32
-; CHECK-NEXT:  ADD D0Re0, D0Ar2, D0Re0
-; CHECK-NEXT:  MOV A0StP, D0Re0
-; CHECK-NEXT:  MOV D1Ar1, D0Ar2
-; CHECK-NEXT:  CALLR D1RtP, _use
+; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #64
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-32], A0FrP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0FrP, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0FrP, A0FrP, #64
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP], D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar1, #7
+; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Re0, #-8
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, A0StP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar1, D1Re0, #31
+; CHECK-NEXT:  AND{{[[:space:]]+}}D1Ar1, D1Ar1, #-32
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, D0Re0
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0FrP]
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, A0FrP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #64
+; CHECK-NEXT:  GETD{{[[:space:]]+}}A0FrP, [A0StP+#-32]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #64
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
   %a = alloca i8, i32 %n, align 32
   call void @use(ptr %a)
   ret void

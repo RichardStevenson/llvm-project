@@ -11,8 +11,7 @@ declare void @extmix(i32, [2 x i32], i64, [5 x i32])
 declare void @extbig(ptr sret([3 x i32]), i32)
 
 ; CHECK-LABEL: _two_first:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar2, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @two_first([2 x i32] %s) {
   %a = extractvalue [2 x i32] %s, 0
@@ -21,8 +20,7 @@ define i32 @two_first([2 x i32] %s) {
   ret i32 %r
 }
 ; CHECK-LABEL: _two_after_int:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar3
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Ar4, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar4, D1Ar3
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @two_after_int(i32 %x, [2 x i32] %s) {
   %a = extractvalue [2 x i32] %s, 0
@@ -31,8 +29,7 @@ define i32 @two_after_int(i32 %x, [2 x i32] %s) {
   ret i32 %r
 }
 ; CHECK-LABEL: _three:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar3
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Ar4, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar4, D1Ar3
 ; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @three([3 x i32] %s) {
@@ -45,8 +42,8 @@ define i32 @three([3 x i32] %s) {
 }
 ; CHECK-LABEL: _straddle:
 ; CHECK:       GETD{{[[:space:]]+}}D0Re0, [A0StP+#-4]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [A0StP+#-8]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Re0, [A0StP+#-8]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D1Re0, D0Re0
 ; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, D0Ar6
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @straddle(i32 %p, i32 %q, i32 %u, i32 %v, [3 x i32] %s) {

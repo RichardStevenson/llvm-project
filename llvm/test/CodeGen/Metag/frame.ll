@@ -62,13 +62,12 @@ define i32 @far() {
   ret i32 %v
 }
 ; CHECK-LABEL: _keep:
-; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5, D0.6
+; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.5, D0Ar2
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.6, D1Ar1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1.5, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.6, D0.5
-; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.6, D1.6, [--A0StP]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1.5, D0.5
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.5, D1.5, [--A0StP]
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
