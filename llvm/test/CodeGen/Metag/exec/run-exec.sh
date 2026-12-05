@@ -239,9 +239,9 @@ rung_kernels() {
   need clang clang; need kernels kernels
   pair kern "$here/bench_main.c" "$kernels" || { say "FAIL kernels"; fail=1; return; }
   compare kern-ref kern-tst "rung 2 kernels (checksums)" "00003"
-  say "code size of the kernels (text bytes):" \
-      "reference $("$size" "$work/kern-ref.o" | awk 'NR==2{print $1}')," \
-      "under test $("$size" "$work/kern-tst.o" | awk 'NR==2{print $1}')"
+  say "code size of the kernels (.text bytes):" \
+      "reference $("$size" -A "$work/kern-ref.o" | awk '$1==".text"{print $2}')," \
+      "under test $("$size" -A "$work/kern-tst.o" | awk '$1==".text"{print $2}')"
   python3 - "$work/kern-ref.out" "$work/kern-tst.out" <<'PY'
 import sys
 def load(path):
