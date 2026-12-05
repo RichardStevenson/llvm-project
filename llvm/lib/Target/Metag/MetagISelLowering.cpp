@@ -136,7 +136,7 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
     return DAG.getMergeValues({Val, Chain}, SDLoc(Op));
   }
   case ISD::DYNAMIC_STACKALLOC:
-    report_fatal_error("Metag: variable-sized stack objects are not supported");
+    return lowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::RETURNADDR:
     return lowerRETURNADDR(Op, DAG);
   case ISD::FRAMEADDR:
@@ -464,6 +464,36 @@ SDValue MetagTargetLowering::lowerFRAMEADDR(SDValue Op,
   MF.getFrameInfo().setFrameAddressIsTaken(true);
   int FI = MF.getFrameInfo().CreateFixedObject(4, 0, true);
   return DAG.getFrameIndex(FI, MVT::i32);
+}
+
+// alloca and variable-length arrays.  The stack grows up, so the new block
+// starts at the present stack pointer and the stack pointer moves up past
+// it.  The block is not in use until the stack pointer has moved, so
+// nothing is ever live at or above A0StP.  The size arrives already rounded
+// up to the stack alignment.
+SDValue MetagTargetLowering::lowerDYNAMIC_STACKALLOC(SDValue Op,
+                                                     SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  SDValue Size = Op.getOperand(1);
+  MaybeAlign Alignment =
+      cast<ConstantSDNode>(Op.getOperand(2))->getMaybeAlignValue();
+  Align StackAlign = DAG.getSubtarget().getFrameLowering()->getStackAlign();
+
+  SDValue Block = DAG.getCopyFromReg(Chain, DL, Metag::A0StP, MVT::i32);
+  Chain = Block.getValue(1);
+  if (Alignment && *Alignment > StackAlign) {
+    // An over-aligned block starts at the next such boundary and the stack
+    // pointer is rounded up again past its end.
+    uint64_t A = Alignment->value();
+    Block = DAG.getNode(ISD::ADD, DL, MVT::i32, Block,
+                        DAG.getConstant(A - 1, DL, MVT::i32));
+    Block = DAG.getNode(ISD::AND, DL, MVT::i32, Block,
+                        DAG.getSignedConstant(-(int64_t)A, DL, MVT::i32));
+  }
+  SDValue Top = DAG.getNode(ISD::ADD, DL, MVT::i32, Block, Size);
+  Chain = DAG.getCopyToReg(Chain, DL, Metag::A0StP, Top);
+  return DAG.getMergeValues({Block, Chain}, DL);
 }
 
 // va_list is one pointer.  It starts one word above the first unnamed slot;

@@ -41,7 +41,7 @@ def D1_7  : MetagReg<23, "D1.7">;   // callee-saved
 
 // Address units.
 def A0StP : MetagReg<32, "A0StP">;  // stack pointer (the stack grows up)
-def A0FrP : MetagReg<33, "A0FrP">;  // frame pointer (unused here)
+def A0FrP : MetagReg<33, "A0FrP">;  // frame pointer (callee-saved)
 def A0_2  : MetagReg<34, "A0.2">;   // reserved: frame-offset scratch
 def A0_3  : MetagReg<35, "A0.3">;
 def A1GbP : MetagReg<48, "A1GbP">;

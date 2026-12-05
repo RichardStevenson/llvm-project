@@ -24,6 +24,10 @@ class MetagMachineFunctionInfo : public MachineFunctionInfo {
   /// slot.  va_start points one word above it.
   int VarArgsFrameIndex = 0;
 
+  /// In a function with a frame pointer: the slot the caller's A0FrP is
+  /// kept in.
+  int FramePointerSaveIndex = 0;
+
 public:
   MetagMachineFunctionInfo() = default;
   MetagMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI) {
@@ -39,6 +43,9 @@ public:
 
   int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
   void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
+
+  int getFramePointerSaveIndex() const { return FramePointerSaveIndex; }
+  void setFramePointerSaveIndex(int FI) { FramePointerSaveIndex = FI; }
 };
 
 } // namespace llvm

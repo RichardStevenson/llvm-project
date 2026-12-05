@@ -16,7 +16,7 @@ class MetagSubtarget;
 
 class MetagFrameLowering : public TargetFrameLowering {
 protected:
-  bool hasFPImpl(const MachineFunction &MF) const override { return false; }
+  bool hasFPImpl(const MachineFunction &MF) const override;
 
 public:
   explicit MetagFrameLowering(const MetagSubtarget &STI);
@@ -28,9 +28,14 @@ public:
   eliminateCallFramePseudoInstr(MachineFunction &MF, MachineBasicBlock &MBB,
                                 MachineBasicBlock::iterator I) const override;
 
+  // With a frame pointer the stack pointer moves in the body anyway, and
+  // each call makes room for its own stack arguments.
   bool hasReservedCallFrame(const MachineFunction &MF) const override {
-    return true;
+    return !hasFP(MF);
   }
+
+  void processFunctionBeforeFrameFinalized(MachineFunction &MF,
+                                           RegScavenger *RS) const override;
 };
 
 } // namespace llvm

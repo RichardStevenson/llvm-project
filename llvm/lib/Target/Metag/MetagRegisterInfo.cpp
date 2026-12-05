@@ -8,7 +8,8 @@
 //
 // Stack objects are addressed from the stack pointer with negative offsets:
 // the stack grows towards higher addresses and A0StP points just above the
-// frame.
+// frame.  A function with a frame pointer addresses them from A0FrP, which
+// holds the entry value of A0StP, instead.
 //
 //===----------------------------------------------------------------------===//
 
@@ -63,8 +64,8 @@ MetagRegisterInfo::getPointerRegClass(unsigned Kind) const {
   return &Metag::GPRRegClass;
 }
 
-// Offset range that GETx/SETx accept from the stack pointer: a 12-bit field
-// scaled by the access size.
+// Offset range that GETx/SETx accept from the stack or frame pointer: a
+// 12-bit field scaled by the access size.
 static bool isLegalSPOffset(unsigned Opc, int64_t Off) {
   int64_t Scale;
   switch (Opc) {
@@ -97,10 +98,15 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   DebugLoc DL = MI.getDebugLoc();
 
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  // Object offsets count up from the stack pointer at entry; A0StP is
-  // StackSize above that for the whole function body.
-  int64_t Offset = MFI.getObjectOffset(FI) - (int64_t)MFI.getStackSize() +
+  // Object offsets count up from the stack pointer at entry, which is what
+  // A0FrP holds; without a frame pointer A0StP is StackSize above that for
+  // the whole function body.
+  bool HasFP = getFrameLowering(MF)->hasFP(MF);
+  Register Base = HasFP ? Metag::A0FrP : Metag::A0StP;
+  int64_t Offset = MFI.getObjectOffset(FI) +
                    MI.getOperand(FIOperandNum + 1).getImm();
+  if (!HasFP)
+    Offset -= (int64_t)MFI.getStackSize();
   if (Offset < -65535 || Offset > 65535)
     report_fatal_error("Metag: stack frame offset is out of range");
 
@@ -108,10 +114,10 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     Register Dst = MI.getOperand(0).getReg();
     if (Offset < 0 && Offset >= -255) {
       BuildMI(MBB, II, DL, TII.get(Metag::SUBsp), Dst)
-          .addReg(Metag::A0StP)
+          .addReg(Base)
           .addImm(-Offset);
     } else {
-      BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Dst).addReg(Metag::A0StP);
+      BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Dst).addReg(Base);
       if (Offset != 0)
         BuildMI(MBB, II, DL,
                 TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi), Dst)
@@ -123,15 +129,14 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   }
 
   if (isLegalSPOffset(MI.getOpcode(), Offset)) {
-    MI.getOperand(FIOperandNum).ChangeToRegister(Metag::A0StP, false);
+    MI.getOperand(FIOperandNum).ChangeToRegister(Base, false);
     MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
     return false;
   }
 
   // Too far or misaligned for the instruction: form the address in the
   // reserved scratch register.
-  BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Metag::A0_2)
-      .addReg(Metag::A0StP);
+  BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Metag::A0_2).addReg(Base);
   BuildMI(MBB, II, DL, TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi),
           Metag::A0_2)
       .addReg(Metag::A0_2)
@@ -143,7 +148,7 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 }
 
 Register MetagRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
-  return Metag::A0StP;
+  return getFrameLowering(MF)->hasFP(MF) ? Metag::A0FrP : Metag::A0StP;
 }
 
 StringRef MetagRegisterInfo::getRegAsmName(MCRegister Reg) const {
