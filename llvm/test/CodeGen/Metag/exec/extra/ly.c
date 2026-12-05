@@ -60,6 +60,7 @@ static const unsigned tab[] = {
   SA(union uc), SA(struct hp), SA(struct hc), SA(struct h3), SA(struct a2),
   SA(struct fl), SA(struct em), SA(struct ac), SA(tc[5]),
   offsetof(struct hc, d), offsetof(struct h3, d), offsetof(struct p2, i),
+  offsetof(struct p1, i),
   offsetof(struct cs, s), offsetof(struct cl, l), offsetof(struct cd, d),
   offsetof(struct cf, f), offsetof(struct bf, d),
   offsetof(struct pk, i), offsetof(struct nest, n), offsetof(struct nest, d),

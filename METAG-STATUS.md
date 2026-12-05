@@ -9,7 +9,7 @@ ran on hardware.
 | | |
 |---|---|
 | LLVM | 23.1.7, tag `llvmorg-23.1.7` (commit `6532c2154`), shallow clone |
-| Branch | `metag/23.1.7`; tags `rung-0` … `rung-3` mark the commit at which each rung first passed |
+| Branch | `metag/23.1.7`; tags `rung-0` … `rung-5` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the commit this report describes |
 | Triple | `metag` (`llc -mtriple=metag`, `clang --target=metag`) |
 | Output | assembly text only, for the existing GNU assembler (binutils 2.30 `metag-linux-as`) and linker |
 | Build | `-DLLVM_TARGETS_TO_BUILD="" -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Metag -DLLVM_ENABLE_PROJECTS=clang` |
@@ -18,16 +18,20 @@ Size of the new target, in lines:
 
 | Part | Files | Lines |
 |---|---:|---:|
-| Edits to existing LLVM and Clang files (first commit: triple, data layout, runtime-library entry, build lists, Clang target table) | 7 | 30 |
-| Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,223, CMake 88) | 36 | 2,761 |
+| Edits to existing LLVM and Clang files (triple, data layout, runtime-library entry, build lists, Clang target table, Clang ABI hook-up, record layout) | 11 | 42 |
+| Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,348, CMake 88) | 36 | 2,886 |
 | Clang target, `clang/lib/Basic/Targets/Metag.{h,cpp}` | 2 | 112 |
-| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 8 | 535 |
-| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` | 40 | 1,987 |
+| Clang ABI description, `clang/lib/CodeGen/Targets/Metag.cpp` | 1 | 138 |
+| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 10 | 857 |
+| Clang tests, `clang/test/CodeGen/metag-abi.c`, `clang/test/Sema/metag-record-layout.c` | 2 | 114 |
+| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` | 58 | 3,148 |
 
 The backend covers what was asked and no more: move, add, subtract, logic,
 shifts, multiply, compare, conditional and unconditional branch, call and
 return, 32/16/8-bit load and store with base plus offset, and 32-bit
-constants. There is no MiniM, conditional execution, hardware loop, DSP form,
+constants; and, since the second round, the reference compiler's rules for
+structs passed and returned by value, for record layout and for variadic
+functions. There is no MiniM, conditional execution, hardware loop, DSP form,
 64-bit paired access, object-file writer, debug information or performance
 work.
 
@@ -44,17 +48,26 @@ images in the emulator and compares every value the program reports.
 | 2a | Loads, stores, frames (one of 10,000 bytes), 64-bit values, narrow types, struct return through a pointer, function pointers, 8- and 10-argument calls; clang-built code calling gcc-built code and the reverse | **pass [emulator]**: 33 of 33 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
 | 2b | The 33 kernels of an external bench file, read in place | **pass [emulator]**: 33 of 33 checksums identical for every pairing of gcc `-O1`/`-O2` with clang `-O0`/`-O1`/`-O2`/`-Os` |
 | 3 | A freestanding C++17 file (`exec/rung3.cpp`: templates, lambdas, `constexpr` tables, a fixed-point class with overloaded operators driving oscillators, virtual calls, structured bindings, fold expressions; `-fno-exceptions -fno-rtti`, no heap, integers only) built with `clang++`, against a host build of the same file | **pass [emulator]**: 26 of 26 reports identical to the host's at `-O0`, `-O1`, `-O2`, `-Os` |
+| 4 | Structs by value and returned, in both call directions (`exec/rung4_*`): 22 argument cases (structs of 1 to 8, 12 and 40 words; before and after scalar arguments; two that straddle the register/stack boundary; char, short, 64-bit, double and nested members; a union) and 15 return cases (9 in registers, 6 through a hidden pointer), three seeds each, also through function pointers. The file is built twice, once by each compiler, and every function in one copy calls its twin in the other | **pass [emulator]**: 229 of 229 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
+| 5 | Variadic functions and `va_list`, in both call directions (`exec/rung5_*`): 35 cases reading `int`, `long long`, `double`, pointers and structs of one to five words; named arguments that fill none, some or all of the argument registers (including a named `long long` and a named struct); a `va_list` started in one compiler's code and read in the other's; `va_copy` | **pass [emulator]**: 211 of 211 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
+| slots | Where each argument word goes (`exec/slots/`): 111 generated signatures, 521 argument words, the six argument registers and 24 stack words recorded at the call and compared with the rule below | **pass [emulator]**: 0 mismatches for gcc and for clang at `-O0`, `-O1`, `-O2`, `-Os` |
 
-Outside the ladder, eight more pairs in `exec/extra/` pass **[emulator]** at
-all four levels: software floating point through the runtime's routines,
+Outside the ladder, sixteen more pairs in `exec/extra/` pass **[emulator]**
+at all four levels: software floating point through the runtime's routines,
 64-bit variable shifts, compares and selects, a dense switch, computed goto,
 bit-fields and narrow members, a call to a gcc-built variadic function,
-values kept across many calls, bit tricks with division by constants and a
-struct copy.
+values kept across many calls, bit tricks with division by constants, a
+struct copy; and, new in the second round, the four reproducers that used to
+be failures (`sv`, `sr`, `sb`, `va`), complex values and an empty struct
+passed and returned (`cx`), 130 sizes, alignments, member offsets,
+signedness answers and bit-field images (`ly`), small structs nested in
+structs and arrays shared between the two compilers (`ns`), and `va_arg` as
+an IR instruction (`vi`, where `llc` is given `vi.ll` in place of Clang's
+output).
 
 The runner also has a self-check (`--self-check`: both halves built by gcc, at
-`-O1` and `-O2`); rungs 1, 2a and 2b pass it, so the C tests do not depend on
-the optimisation level.
+`-O1` and `-O2`); rungs 1, 2a, 2b, 4, 5 and the sixteen pairs pass it, so the
+C tests do not depend on the optimisation level.
 
 ### Running it
 
@@ -66,9 +79,12 @@ compiler, `llc`, `clang`, and the kernels file for rung 2b.
     run-exec.sh --work DIR --llc …/llc --clang …/clang --ref-cc "…/xgcc -B… -mno-minim" \
       --as …/metag-linux-as --ld …/metag-linux-ld --lib1funcs …/lib1funcs.asm \
       --mkldr CMD --load ADDR --stack ADDR --emu "CMD … -ldr" --emu-env "…" \
-      --report-port ADDR --kernels FILE.c   0 1 2 kernels 3 extra gaps
+      --report-port ADDR --kernels FILE.c   0 1 2 kernels 3 4 5 slots extra gaps
 
-Text tests: `llvm-lit llvm/test/CodeGen/Metag` (8 of 8 pass).
+Text tests: `llvm-lit llvm/test/CodeGen/Metag` (10 of 10 pass). The two Clang
+tests were checked by running their RUN lines by hand (`clang -cc1 -triple
+metag …` into `FileCheck`, and `-fsyntax-only -verify`); both pass. Clang's
+own test suite is not configured in this build (`CLANG_INCLUDE_TESTS=OFF`).
 
 Flags clang needs on every compile, because no driver defaults were edited:
 `--target=metag -fno-integrated-as` (there is no integrated assembler; without
@@ -78,56 +94,73 @@ it clang emits `.addrsig`, which the assembler rejects) and `-funsigned-char`
 
 ## Failures, each with its smallest source
 
-These are the six pairs in `exec/gaps/` (run them with the rung name `gaps`).
+These are the two pairs in `exec/gaps/` (run them with the rung name `gaps`).
 
-**1. A two-word struct passed by value: image under test does not finish
-[emulator].**
-
-    struct P { int a, b; };
-    int f(struct P p, int k) { return p.a * 3 + p.b + k; }
-
-The reference compiler passes the two words in argument registers (`a` in
-D0Ar2, `b` in D1Ar1, `k` in D1Ar3). Clang's default lowering, used here,
-passes a pointer to a copy, so the callee dereferences `b`.
-
-**2. A two-word struct returned by value: does not finish [emulator].**
-
-    struct P { int a, b; };
-    struct P g(int x) { struct P p; p.a = x; p.b = x * 2; return p; }
-
-The reference compiler returns it in D0Re0 and D1Re0; the default lowering
-returns through a hidden pointer the gcc-built caller never supplied.
-
-**3. A five-word struct passed by value: does not finish [emulator].**
-
-    struct B { int v[5]; };
-    int h(struct B b, int k) { return b.v[0] + b.v[4] + k; }
-
-The reference compiler spreads the words over the argument slots in reverse
-order (`v[0]` in D0Ar6 … `v[4]` in D0Ar2) and puts `k` on the stack.
-
-Structs passed between clang-built functions work (rung 3 does it); the
-failure is only across the two compilers. Structs passed by pointer and
-returned through a pointer work in both directions (rung 2a).
-
-**4. Defining a variadic function: compile-time fatal error** (`Metag:
-variadic functions are not supported`). Calling one built by gcc passes.
-
-    #include <stdarg.h>
-    int sum(int n, ...) { va_list ap; int s = 0; va_start(ap, n);
-      while (n--) s += va_arg(ap, int); va_end(ap); return s; }
-
-**5. A variable-length array or `alloca`: compile-time fatal error** (`Metag:
+**1. A variable-length array or `alloca`: compile-time fatal error** (`Metag:
 variable-sized stack objects are not supported`).
 
     int vla(int n) { int a[n]; int i, s = 0; for (i = 0; i < n; i++) a[i] = i * i;
       for (i = 0; i < n; i++) s += a[i]; return s; }
 
-**6. Inline assembly with a register constraint: compile error** (`could not
+**2. Inline assembly with a register constraint: compile error** (`could not
 allocate output register for constraint 'r'`). Inline assembly without
 operands is passed through as text.
 
     int ia(int a) { int r; __asm__("ADD %0, %1, #5" : "=r"(r) : "r"(a)); return r; }
+
+### Fixed in the second round
+
+The first report listed four more failures. Each reproducer now gives the
+reference output at all four levels and has moved to `exec/extra/`:
+
+| Was | Smallest source | Now |
+|---|---|---|
+| A two-word struct passed by value did not finish | `struct P { int a, b; }; int f(struct P p, int k)` | `extra/sv` passes; rung 4 |
+| A two-word struct returned by value did not finish | `struct P g(int x)` | `extra/sr` passes; rung 4 |
+| A five-word struct passed by value did not finish | `struct B { int v[5]; }; int h(struct B b, int k)` | `extra/sb` passes; rung 4 |
+| Defining a variadic function was a fatal error | `int sum(int n, ...)` | `extra/va` passes; rung 5 |
+
+One more difference was found while measuring and is fixed too: **record
+layout**. The reference compiler aligns every struct and union to four bytes
+unless it has the `packed` attribute, so these differed:
+
+    struct c { char c; };                  /* gcc: size 4, align 4; clang was 1, 1 */
+    struct h { struct { char c[3]; } a; char d; };   /* gcc: d at 4, size 8; clang was 3, 4 */
+    struct c arr[5];                       /* gcc: 20 bytes; clang was 5 */
+
+That changed array strides, the offset of a member after a nested small
+struct, and (for `struct h`) the number of argument words. `#pragma pack`
+packs the members but does not lift the record's alignment (`#pragma pack(1)
+struct { char c; int i; }` is 8 bytes, aligned 4, `i` at offset 1); the
+`packed` attribute does (5 bytes, aligned 1). An empty struct has size 0 and
+alignment 4. Clang now lays records out the same way on this target; `extra/ly`
+compares 130 values and `extra/ns` shares such arrays and nested structs
+between the compilers.
+
+### Still different from gcc, or not measured
+
+No case measured in this round still differs. What was **not** measured:
+
+- **C++ class types by value.** The reference toolchain here has no C++
+  front end, so there is nothing to compare with. Clang passes a class with a
+  non-trivial copy constructor or destructor by reference, and applies the
+  four-byte record alignment to classes as well (`struct E {}; sizeof(E)` is 4
+  in C++). Clang-to-clang calls are consistent (rung 3).
+- **A struct of more than 40 words by value.** 40 words (`rung4`, `a_w40`,
+  `r_w40`) is the largest tried; gcc showed no switch to passing by reference
+  up to there.
+- **Transparent unions and vector types** (`__attribute__((transparent_union))`,
+  `vector_size`) as arguments.
+- **`va_arg` of a struct as an IR instruction.** Clang expands `va_arg`
+  itself (all of rung 5); the instruction form, which only another front end
+  would produce, handles one- and two-word scalars (`extra/vi`) and nothing
+  else.
+- **Bit-field layout beyond five shapes** (`extra/ly`: mixed widths, a 40-bit
+  `long long` field, a zero-width field, a field after a `char`, a signed
+  3-bit field) and `extra/bf`.
+- **Which integer type** `size_t`, `ptrdiff_t` and `wchar_t` are: sizes and
+  signedness agree, the underlying types were not compared (it matters for
+  C++ name mangling and format warnings only).
 
 Not failures of the compiler, but limits that were met:
 
@@ -137,7 +170,7 @@ Not failures of the compiler, but limits that were met:
 - C++ static constructors and guarded local statics need start-up and runtime
   support that the test start-up code does not provide; rung 3 uses neither.
 
-Not tested at all: `long long` or `double` in a variadic call, nested
+Not tested at all: nested
 functions, anything with exceptions or RTTI, MiniM interworking, thread-local
 storage, position-independent code.
 
@@ -150,6 +183,8 @@ known length (3,000,001 and 12,000,001 instructions, both read back as exactly
 1,000 instructions a tick, in both images). Counts are therefore rounded to
 1,000, which is coarse for the shortest kernels. Each count includes the same
 gcc-built driver around the kernel. Bytes are the size of each function.
+The table was measured again after the second round (structs, record layout,
+variadic functions): every total is unchanged.
 
 | id | kernel | checksum (both) | gcc -O2 instr | clang -O2 instr | ratio | gcc -O1 instr | clang -Os instr | gcc -O2 bytes | clang -O2 bytes | clang -Os bytes |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -264,11 +299,8 @@ scheme.
 
 ### Other choices worth knowing
 
-- Calling convention (from what gcc emits): argument words alternate D1Ar1,
-  D0Ar2, D1Ar3, D0Ar4, D1Ar5, D0Ar6, then the stack. A 64-bit value takes two
-  consecutive slots, high half first, starting at an even slot. Results come
-  back in D0Re0 (low) and D1Re0 (high). The callee extends narrow arguments
-  itself, because gcc-built callers do not.
+- Calling convention (from what gcc emits): see the next section. The callee
+  extends narrow arguments itself, because gcc-built callers do not.
 - Compares set the flags pseudo-register and are glued to their branch;
   `select` and stored comparison results are built with a short branch.
 - No jump tables: a switch becomes compares and branches.
@@ -277,27 +309,67 @@ scheme.
 - Constants: `MOV #imm` for −32768…65535, `MOVT` for the high half, `ADD` for
   the low half; symbols as `MOVT #HI(sym)` then `ADD #LO(sym)`.
 
+## Arguments, struct returns and variadic functions: gcc 4.2.4's rules as measured
+
+All of this was established by experiment (`exec/slots/` for arguments,
+rungs 4 and 5 and the pairs for the rest), not from one example each.
+
+**Argument slots.** Slots 0 to 5 are D1Ar1, D0Ar2, D1Ar3, D0Ar4, D1Ar5,
+D0Ar6. Slot 6 is the word just below the stack pointer at the call (A0StP − 4),
+slot 7 the one below that, and so on downwards.
+
+- A value of at most four bytes (scalar, or a struct or union of one word)
+  takes the next slot.
+- A larger value, scalar or aggregate, takes `n = ceil(size / 4)` slots that
+  **end on an even slot**: it starts at slot `a = roundup(next + n, 2) − n`,
+  skipping one slot when needed. Its words go in **reverse slot order**: the
+  word at the lowest address is in slot `a + n − 1`. So a `long long` first
+  argument has its low half in D0Ar2 and its high half in D1Ar1, and
+  `struct { int v[3]; }` first has `v[0]` in D0Ar4, `v[1]` in D1Ar3, `v[2]` in
+  D0Ar2, with D1Ar1 unused.
+- Only the size matters, not the members: `struct { char c[5]; }`, `struct {
+  long long l; }`, `_Complex float` and `double` are all placed alike.
+- A value may run from the registers onto the stack (`f(int, int, int, int,
+  struct { int v[3]; })` has `v[2]` in D0Ar6, `v[1]` at A0StP − 4, `v[0]` at
+  A0StP − 8). On the stack the reverse slot order is ordinary memory order.
+- An empty struct takes no slot.
+- Nothing is passed by reference up to the largest size tried (40 words).
+
+**Returns.** An aggregate or complex value of at most four bytes comes back
+in D0Re0, of at most eight in D0Re0 (first word) and D1Re0 (second). Anything
+larger is written through a pointer the caller passes in slot 0, ahead of the
+other arguments, and the callee returns that pointer in D0Re0.
+
+**Variadic functions.** `va_list` is one pointer. On entry the callee stores
+the unnamed register slots just above the stack arguments (slot `k` at entry
+A0StP + 4·(5 − k)), so every unnamed word is in one descending run. `va_start`
+sets the pointer one word above the first unnamed slot. `va_arg` of a type of
+at most four bytes steps the pointer down four; of a larger type, down by the
+size rounded up to four and then down to a multiple of eight; the value is
+read at the new pointer. Named arguments are placed exactly as in any other
+call.
+
+**How it is implemented.** `clang/lib/CodeGen/Targets/Metag.cpp` turns each
+aggregate argument into one `i32` or an array `[n x i32]`, returns small ones
+as `i32` or `i64` and the rest through `sret`, ignores empty records, and
+expands `va_arg` with a `ptrmask`. The backend places every multi-word value
+(a split `i64` or an array, which it asks to keep together through
+`functionArgumentNeedsConsecutiveRegisters`) with the one rule above, stores
+the unnamed register slots in a variadic function's prologue, and lowers
+`va_start` and the `va_arg` instruction. Record layout is one clause in
+Clang's record layout builder.
+
 ## What the next rung would need
 
 In the order that would unblock real code soonest:
 
-1. **Struct passing and return compatible with gcc** (failures 1 to 3): a
-   Clang ABI description for the target that passes small structs as words in
-   argument slots (reverse word order, as the reference compiler does) and
-   returns two-word structs in D0Re0/D1Re0, plus the matching slot assignment
-   in the backend. Without it, clang-built and gcc-built code can only share
-   structs by pointer.
-2. **Variadic function definitions** (failure 4): spill the six argument
-   registers below the incoming stack arguments so `va_arg` walks one
-   downward run of words; `va_list` layout must match the reference
-   compiler's if `va_list` values cross between the two.
-3. **Driver defaults** so the flags above are not needed (unsigned `char`, no
+1. **Driver defaults** so the flags above are not needed (unsigned `char`, no
    integrated assembler), and a `MetagToolChain` that runs the GNU assembler
    and linker, so `clang file.c -o file` works.
-4. **Variable-sized stack objects** (failure 5): a frame pointer in A0FrP.
-5. **Inline assembly register constraints** (failure 6), which existing
+2. **Variable-sized stack objects** (failure 1): a frame pointer in A0FrP.
+3. **Inline assembly register constraints** (failure 2), which existing
    hand-tuned sources for this core use.
-6. Then the performance work left out here, in the order the kernel table
+4. Then the performance work left out here, in the order the kernel table
    suggests: flag-setting arithmetic and add with carry, post-increment and
    register-indexed addressing, the D1 and address units as allocatable
    classes (which needs a real unit-assignment scheme), hardware loops, and
