@@ -50,6 +50,8 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
                                          const MetagSubtarget &STI)
     : TargetLowering(TM, STI) {
   addRegisterClass(MVT::i32, &Metag::DRRegClass);
+  // GETL and SETL results: a D0/D1 pair (the scheduler weighs its pressure).
+  addRegisterClass(MVT::Untyped, &Metag::DPairRegClass);
   computeRegisterProperties(STI.getRegisterInfo());
 
   setStackPointerRegisterToSaveRestore(Metag::A0StP);
@@ -97,6 +99,10 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
                      MVT::i32, Expand);
   setOperationAction({ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS},
                      MVT::i32, Expand);
+
+  // A 64-bit load or store of an aligned word is one GETL or SETL (see
+  // ReplaceNodeResults and lowerSTORE); others are split into two words.
+  setOperationAction({ISD::LOAD, ISD::STORE}, MVT::i64, Custom);
 
   setOperationAction({ISD::SMIN, ISD::SMAX}, MVT::i32, Legal);
   setOperationAction(
@@ -287,9 +293,33 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
     return Op;
   case ISD::EH_SJLJ_LONGJMP:
     return Op;
+  case ISD::STORE:
+    return lowerSTORE(Op, DAG);
   default:
     llvm_unreachable("unexpected operation to lower");
   }
+}
+
+// A plain 64-bit load or store of an 8-byte aligned word: GETL or SETL moves
+// it to or from a D0/D1 pair at once.
+static bool isPairAccess(const LSBaseSDNode *N) {
+  if (N->getMemoryVT() != MVT::i64 || !N->isUnindexed() || N->isAtomic() ||
+      N->getAlign() < Align(8))
+    return false;
+  if (auto *LD = dyn_cast<LoadSDNode>(N))
+    return LD->getExtensionType() == ISD::NON_EXTLOAD;
+  return !cast<StoreSDNode>(N)->isTruncatingStore();
+}
+
+SDValue MetagTargetLowering::lowerSTORE(SDValue Op, SelectionDAG &DAG) const {
+  auto *ST = cast<StoreSDNode>(Op);
+  if (!isPairAccess(ST))
+    return SDValue(); // the generic split into two words
+  SDLoc DL(Op);
+  auto [Lo, Hi] = DAG.SplitScalar(ST->getValue(), DL, MVT::i32, MVT::i32);
+  return DAG.getMemIntrinsicNode(MetagISD::SETL, DL, DAG.getVTList(MVT::Other),
+                                 {ST->getChain(), Lo, Hi, ST->getBasePtr()},
+                                 MVT::i64, ST->getMemOperand());
 }
 
 void MetagTargetLowering::ReplaceNodeResults(SDNode *N,
@@ -306,6 +336,19 @@ void MetagTargetLowering::ReplaceNodeResults(SDNode *N,
     SDValue Hi = DAG.getNode(Add ? MetagISD::ADDX : MetagISD::SUBX, DL,
                              MVT::i32, AH, BH, Lo.getValue(1));
     Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi));
+    return;
+  }
+  if (N->getOpcode() == ISD::LOAD) {
+    auto *LD = cast<LoadSDNode>(N);
+    if (!isPairAccess(LD))
+      return; // the generic split into two words
+    SDLoc DL(N);
+    SDValue L = DAG.getMemIntrinsicNode(
+        MetagISD::GETL, DL, DAG.getVTList(MVT::i32, MVT::i32, MVT::Other),
+        {LD->getChain(), LD->getBasePtr()}, MVT::i64, LD->getMemOperand());
+    Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64,
+                                  L.getValue(0), L.getValue(1)));
+    Results.push_back(L.getValue(2));
     return;
   }
   if (N->getOpcode() != ISD::VAARG)

@@ -57,6 +57,28 @@ def CC : MetagReg<65, "CC">;
 // zero and counts it down.
 def TXRPT : MetagReg<66, "TXRPT">;
 
+// The 64-bit loads and stores (GETL, SETL) move D0.n and D1.n together, the
+// D0 register holding the word at the lower address.  A pair is named by
+// both halves, which is how the assembler writes it.
+let Namespace = "Metag" in {
+def sub_lo : SubRegIndex<32>;
+def sub_hi : SubRegIndex<32, 32>;
+}
+class MetagPair<bits<16> Enc, string n, Register lo, Register hi>
+    : RegisterWithSubRegs<n, [lo, hi]> {
+  let HWEncoding = Enc;
+  let Namespace = "Metag";
+  let SubRegIndices = [sub_lo, sub_hi];
+  let CoveredBySubRegs = 1;
+}
+def D0Re0_D1Re0 : MetagPair<0, "D0Re0, D1Re0", D0Re0, D1Re0>;
+def D0Ar6_D1Ar5 : MetagPair<1, "D0Ar6, D1Ar5", D0Ar6, D1Ar5>;
+def D0Ar4_D1Ar3 : MetagPair<2, "D0Ar4, D1Ar3", D0Ar4, D1Ar3>;
+def D0Ar2_D1Ar1 : MetagPair<3, "D0Ar2, D1Ar1", D0Ar2, D1Ar1>;
+def D0_5_D1_5 : MetagPair<5, "D0.5, D1.5", D0_5, D1_5>;
+def D0_6_D1_6 : MetagPair<6, "D0.6, D1.6", D0_6, D1_6>;
+def D0_7_D1_7 : MetagPair<7, "D0.7, D1.7", D0_7, D1_7>;
+
 // The D0 unit: operands of the forms that need one unit.
 def GPR : RegisterClass<"Metag", [i32], 32,
                         (add D0Re0, D0Ar2, D0Ar4, D0Ar6, D0FrT,
@@ -74,6 +96,15 @@ def DR : RegisterClass<"Metag", [i32], 32,
                        (add D0Re0, D1Re0, D0Ar2, D1Ar1, D0Ar4, D1Ar3, D0Ar6,
                             D1Ar5, D0FrT, D0_5, D1_5, D0_6, D1_6, D0_7,
                             D1_7)>;
+
+// The pairs that GETL and SETL take (D0FrT goes with D1RtP, which is not
+// allocated).  Call-clobbered pairs first.
+def DPair : RegisterClass<"Metag", [untyped], 64,
+                          (add D0Re0_D1Re0, D0Ar2_D1Ar1, D0Ar4_D1Ar3,
+                               D0Ar6_D1Ar5, D0_5_D1_5, D0_6_D1_6,
+                               D0_7_D1_7)> {
+  let Size = 64;
+}
 
 // Any register that MOV, GETx and SETx accept.
 def AllRegs : RegisterClass<"Metag", [i32], 32,

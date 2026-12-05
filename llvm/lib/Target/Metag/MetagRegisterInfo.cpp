@@ -75,6 +75,10 @@ MetagRegisterInfo::getPointerRegClass(unsigned Kind) const {
 static bool isLegalSPOffset(unsigned Opc, int64_t Off) {
   int64_t Scale;
   switch (Opc) {
+  case Metag::GETL:
+  case Metag::SETL:
+    Scale = 8;
+    break;
   case Metag::GETD:
   case Metag::SETD:
     Scale = 4;

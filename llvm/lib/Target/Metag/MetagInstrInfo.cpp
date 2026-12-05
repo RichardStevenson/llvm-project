@@ -31,6 +31,13 @@ void MetagInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                  const DebugLoc &DL, Register DestReg,
                                  Register SrcReg, bool KillSrc,
                                  bool RenamableDest, bool RenamableSrc) const {
+  if (Metag::DPairRegClass.contains(DestReg, SrcReg)) {
+    const TargetRegisterInfo &TRI = getRegisterInfo();
+    for (unsigned Sub : {Metag::sub_lo, Metag::sub_hi})
+      BuildMI(MBB, I, DL, get(Metag::MOVrr), TRI.getSubReg(DestReg, Sub))
+          .addReg(TRI.getSubReg(SrcReg, Sub), getKillRegState(KillSrc));
+    return;
+  }
   BuildMI(MBB, I, DL, get(Metag::MOVrr), DestReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
@@ -48,7 +55,8 @@ void MetagInstrInfo::storeRegToStackSlot(
       MachinePointerInfo::getFixedStack(MF, FrameIdx),
       MachineMemOperand::MOStore, MFI.getObjectSize(FrameIdx),
       MFI.getObjectAlign(FrameIdx));
-  BuildMI(MBB, MI, DL, get(Metag::SETD))
+  bool Pair = RC == &Metag::DPairRegClass;
+  BuildMI(MBB, MI, DL, get(Pair ? Metag::SETL : Metag::SETD))
       .addReg(SrcReg, getKillRegState(isKill))
       .addFrameIndex(FrameIdx)
       .addImm(0)
@@ -71,7 +79,8 @@ void MetagInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       MachinePointerInfo::getFixedStack(MF, FrameIdx),
       MachineMemOperand::MOLoad, MFI.getObjectSize(FrameIdx),
       MFI.getObjectAlign(FrameIdx));
-  BuildMI(MBB, MI, DL, get(Metag::GETD), DestReg)
+  bool Pair = RC == &Metag::DPairRegClass;
+  BuildMI(MBB, MI, DL, get(Pair ? Metag::GETL : Metag::GETD), DestReg)
       .addFrameIndex(FrameIdx)
       .addImm(0)
       .addMemOperand(MMO)

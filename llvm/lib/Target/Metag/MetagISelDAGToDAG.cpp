@@ -44,6 +44,7 @@ private:
   }
 
   bool selectPostIncLoad(SDNode *N);
+  void selectPair(SDNode *N);
   bool selectAddr(SDValue Addr, SDValue &Base, SDValue &Offset, int64_t Scale);
   bool selectAddrD(SDValue Addr, SDValue &Base, SDValue &Offset) {
     return selectAddr(Addr, Base, Offset, 4);
@@ -151,6 +152,43 @@ bool MetagDAGToDAGISel::selectPostIncLoad(SDNode *N) {
   return true;
 }
 
+// GETL and SETL: the two words go through a D0/D1 pair register.
+void MetagDAGToDAGISel::selectPair(SDNode *N) {
+  SDLoc DL(N);
+  auto *MN = cast<MemSDNode>(N);
+  bool Load = N->getOpcode() == MetagISD::GETL;
+  SDValue Base, Off;
+  selectAddr(N->getOperand(Load ? 1 : 3), Base, Off, 8);
+  MachineSDNode *R;
+  if (Load) {
+    R = CurDAG->getMachineNode(Metag::GETL, DL, MVT::Untyped, MVT::Other, Base,
+                               Off, N->getOperand(0));
+    SDValue Pair(R, 0);
+    ReplaceUses(SDValue(N, 0),
+                CurDAG->getTargetExtractSubreg(Metag::sub_lo, DL, MVT::i32,
+                                               Pair));
+    ReplaceUses(SDValue(N, 1),
+                CurDAG->getTargetExtractSubreg(Metag::sub_hi, DL, MVT::i32,
+                                               Pair));
+    ReplaceUses(SDValue(N, 2), SDValue(R, 1));
+  } else {
+    SDValue Ops[] = {
+        CurDAG->getTargetConstant(Metag::DPairRegClassID, DL, MVT::i32),
+        N->getOperand(1),
+        CurDAG->getTargetConstant(Metag::sub_lo, DL, MVT::i32),
+        N->getOperand(2),
+        CurDAG->getTargetConstant(Metag::sub_hi, DL, MVT::i32)};
+    SDValue Pair(CurDAG->getMachineNode(TargetOpcode::REG_SEQUENCE, DL,
+                                        MVT::Untyped, Ops),
+                 0);
+    SDValue SOps[] = {Pair, Base, Off, N->getOperand(0)};
+    R = CurDAG->getMachineNode(Metag::SETL, DL, MVT::Other, SOps);
+    ReplaceUses(SDValue(N, 0), SDValue(R, 0));
+  }
+  CurDAG->setNodeMemRefs(R, {MN->getMemOperand()});
+  CurDAG->RemoveDeadNode(N);
+}
+
 void MetagDAGToDAGISel::Select(SDNode *Node) {
   SDLoc DL(Node);
 
@@ -167,6 +205,10 @@ void MetagDAGToDAGISel::Select(SDNode *Node) {
     if (selectPostIncLoad(Node))
       return;
     break;
+  case MetagISD::GETL:
+  case MetagISD::SETL:
+    selectPair(Node);
+    return;
   case ISD::FrameIndex: {
     // The address of a stack object.
     int FI = cast<FrameIndexSDNode>(Node)->getIndex();

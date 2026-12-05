@@ -90,27 +90,46 @@ char MetagPeephole::ID = 0;
 
 FunctionPass *llvm::createMetagPeepholePass() { return new MetagPeephole(); }
 
-// No register here overlaps another, so a register is touched only by an
-// operand that names it or by a call's clobber mask.  Inline assembly is
-// taken to read and write everything.
+// A register is touched by an operand that names it or a D0/D1 pair holding
+// it (GETL, SETL), or by a call's clobber mask.  Inline assembly is taken to
+// read and write everything.
+static const TargetRegisterInfo &regInfo(const MachineInstr &MI) {
+  return *MI.getMF()->getSubtarget().getRegisterInfo();
+}
+
 static bool reads(const MachineInstr &MI, Register Reg) {
   if (MI.isInlineAsm())
     return true;
+  const TargetRegisterInfo &TRI = regInfo(MI);
   for (const MachineOperand &MO : MI.operands())
-    if (MO.isReg() && MO.getReg() == Reg && MO.isUse() && !MO.isUndef())
+    if (MO.isReg() && MO.getReg() && MO.isUse() && !MO.isUndef() &&
+        TRI.regsOverlap(MO.getReg(), Reg))
       return true;
   return false;
 }
 
+// Whether MI writes all of Reg.
 static bool writes(const MachineInstr &MI, Register Reg) {
   if (MI.isInlineAsm())
     return true;
+  const TargetRegisterInfo &TRI = regInfo(MI);
   for (const MachineOperand &MO : MI.operands()) {
-    if (MO.isReg() && MO.getReg() == Reg && MO.isDef())
+    if (MO.isReg() && MO.getReg() && MO.isDef() &&
+        TRI.isSubRegisterEq(MO.getReg(), Reg))
       return true;
     if (MO.isRegMask() && MO.clobbersPhysReg(Reg.asMCReg()))
       return true;
   }
+  return false;
+}
+
+// Whether Reg, or a pair holding it, is live into MBB.
+static bool liveIn(const MachineBasicBlock &MBB, Register Reg) {
+  const TargetRegisterInfo &TRI =
+      *MBB.getParent()->getSubtarget().getRegisterInfo();
+  for (MCRegAliasIterator A(Reg, &TRI, true); A.isValid(); ++A)
+    if (MBB.isLiveIn(*A))
+      return true;
   return false;
 }
 
@@ -126,7 +145,7 @@ bool MetagPeephole::deadAfter(MachineBasicBlock &MBB,
       return true;
   }
   for (const MachineBasicBlock *Succ : MBB.successors())
-    if (Succ->isLiveIn(Reg))
+    if (liveIn(*Succ, Reg))
       return false;
   return true;
 }
@@ -347,7 +366,7 @@ bool MetagPeephole::makeConditional(MachineBasicBlock &A) {
     if (!isData(Dst) || !isData(Src) || Dst == Src)
       return false;
     BuildMI(A, Br, DL, TII->get(Metag::MOVcc), Dst)
-        .addReg(Dst, L->isLiveIn(Dst) ? RegState::NoFlags : RegState::Undef)
+        .addReg(Dst, liveIn(*L, Dst) ? RegState::NoFlags : RegState::Undef)
         .addReg(Src)
         .addImm(CC);
   } else if (X.getOpcode() == Metag::MOVri) {
@@ -470,8 +489,10 @@ bool MetagPeephole::retargetCopies(MachineBasicBlock &MBB) {
         break;
       }
     }
+    // (A write of a pair half can carry an implicit def of the whole pair:
+    // only an explicit result is the constant.)
     if (Def && Def->getOpcode() == Metag::MOVri &&
-        Def->getOperand(1).isImm()) {
+        Def->getOperand(0).getReg() == From && Def->getOperand(1).isImm()) {
       BuildMI(MBB, Copy, Copy.getDebugLoc(), TII->get(Metag::MOVri), To)
           .addImm(Def->getOperand(1).getImm());
       Copy.eraseFromParent();

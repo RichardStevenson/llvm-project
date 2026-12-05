@@ -76,6 +76,17 @@ def MetagSjLjSetJmp : SDNode<"ISD::EH_SJLJ_SETJMP", SDT_MetagSetJmp,
 def MetagSjLjLongJmp : SDNode<"ISD::EH_SJLJ_LONGJMP", SDT_MetagLongJmp,
                               [SDNPHasChain, SDNPSideEffect]>;
 
+// A 64-bit load or store of an 8-byte aligned word as one GETL or SETL: the
+// low and high words, then the address.
+def SDT_MetagGetL : SDTypeProfile<2, 1, [SDTCisVT<0, i32>, SDTCisVT<1, i32>,
+                                         SDTCisPtrTy<2>]>;
+def SDT_MetagSetL : SDTypeProfile<0, 3, [SDTCisVT<0, i32>, SDTCisVT<1, i32>,
+                                         SDTCisPtrTy<2>]>;
+def MetagGetL : SDNode<"MetagISD::GETL", SDT_MetagGetL,
+                       [SDNPHasChain, SDNPMayLoad, SDNPMemOperand]>;
+def MetagSetL : SDNode<"MetagISD::SETL", SDT_MetagSetL,
+                       [SDNPHasChain, SDNPMayStore, SDNPMemOperand]>;
+
 //===----------------------------------------------------------------------===//
 // Operands and immediates
 //===----------------------------------------------------------------------===//
@@ -371,6 +382,16 @@ def SETB : MInst<(outs), (ins DR:$src, memop:$addr), "SETB\t$addr, $src",
                  [(truncstorei8 DR:$src, addrB:$addr)]>;
 }
 
+
+// 64 bits from or to a D0/D1 pair (selected in MetagDAGToDAGISel::Select).
+// The offset is a multiple of 8: -256..248, or 12 bits scaled by 8 from the
+// stack or frame pointer.
+let mayLoad = 1 in
+def GETL : MInst<(outs DPair:$dst), (ins memop:$addr), "GETL\t$dst, $addr",
+                 []>;
+let mayStore = 1 in
+def SETL : MInst<(outs), (ins DPair:$src, memop:$addr), "SETL\t$addr, $src",
+                 []>;
 
 // Post-increment: after the access the base register moves on by a
 // constant, a multiple of the access size from -32 to 31 times it.  The
