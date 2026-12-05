@@ -1339,6 +1339,12 @@ void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
 
     if (unsigned MaxAlign = D->getMaxAlignment())
       UpdateAlignment(Context.toCharUnitsFromBits(MaxAlign));
+
+    // The META ABI aligns every struct, union and class to a word unless it
+    // is declared packed; #pragma pack does not lift this.
+    if (!Packed &&
+        Context.getTargetInfo().getTriple().getArch() == llvm::Triple::metag)
+      UpdateAlignment(CharUnits::fromQuantity(4));
   }
 
   HandledFirstNonOverlappingEmptyField =

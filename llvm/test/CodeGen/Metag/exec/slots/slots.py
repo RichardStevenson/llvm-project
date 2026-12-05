@@ -45,6 +45,15 @@ for name, body, size in (
     TYPES[name] = ('struct %s { %s };' % (name, body), 'struct ' + name, size)
 TYPES['PK'] = ('struct PK { char c; int i; } __attribute__((packed));',
                'struct PK', 5)
+# Every struct that is not packed is aligned to a word, so these are two and
+# three words.
+TYPES['NC'] = ('struct NC { struct C3 a; char d; };', 'struct NC', 8)
+TYPES['AC'] = ('struct AC { struct C1 a[3]; };', 'struct AC', 12)
+TYPES['A8'] = ('struct A8 { int i; } __attribute__((aligned(8)));',
+               'struct A8', 8)
+TYPES['A16'] = ('struct A16 { int i; } __attribute__((aligned(16)));',
+                'struct A16', 16)
+TYPES['LD'] = (None, 'long double', 8)
 TYPES['E0'] = ('struct E0 { };', 'struct E0', 0)
 TYPES['CF'] = (None, '_Complex float', 8)
 TYPES['CD'] = (None, '_Complex double', 16)
@@ -62,7 +71,7 @@ i i i i i L|i i i i i LL|i i i i i D|i C5|i C9 i|C1 C1|H3 i|CI i|F i|D i
 i F2|i i L|i L i|L L L L|i ILLI|i LL2|i i LL2|i i i LL2|i i i i i LL2|W3 L
 W1 W1 W1|i i i i i i L|i i i i i i i L|i PK i|i BF|P W3 P|i U2|i i i i i U2
 W1 W3 W1 W3|i W5 W3|W12 i|i W12 i|i i i i i i i W3 i
-i E0 i|E0 i|E0 W2|CF|i CF i|i CD i|CN i|i CN|i CS i|i i i i i CF|i i i i i CD
+NC|i NC i|AC i|i AC i|A8|i A8 i|i A16 i|i i i A16|i LD i|i i i i i LD|i E0 i|E0 i|E0 W2|CF|i CF i|i CD i|CN i|i CN|i CS i|i i i i i CF|i i i i i CD
 '''.replace('\n', '|').split('|') if s.strip()]
 
 DUMP_WORDS = 30
