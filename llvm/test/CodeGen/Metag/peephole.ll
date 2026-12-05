@@ -123,11 +123,11 @@ define i32 @truth(i32 %x, i32 %y) {
 
 ; A choice between two registers: a conditional MOV.
 ; CHECK-LABEL: _choose:
+; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
+; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
+; CHECK-NEXT:  MOVLE{{[[:space:]]+}}D1Ar3, D0Ar2
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar3
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, D1Ar1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Ar4, D0Ar2
-; CHECK-NEXT:  MOVLE{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @choose(i32 %x, i32 %y, i32 %z) {
   %c = icmp sgt i32 %x, %y
   %r = select i1 %c, i32 %z, i32 %y
@@ -153,8 +153,7 @@ define i32 @far_apart(i32 %x) {
 ; constant, a load, an address.
 ; CHECK-LABEL: _d1_args:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Ar3, [D0Re0+#8]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Ar3, [D1Ar1+#8]
 ; CHECK-NEXT:  MOVT{{[[:space:]]+}}D1Ar1, #4660
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar1, D1Ar1, #22136
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #5
@@ -208,12 +207,12 @@ define i32 @d1_twice() {
 
 ; Fields of one object share the register that holds its address.
 ; CHECK-LABEL: _fields:
-; CHECK:       MOVT{{[[:space:]]+}}D0Ar2, #HI(_words)
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0Ar2, #LO(_words)
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D0Ar2+#12]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar4, [D0Ar2+#4]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar4, D0Re0
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D0Ar2+#20], D0Re0
+; CHECK:       MOVT{{[[:space:]]+}}D1Re0, #HI(_words)
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #LO(_words)
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Re0+#12]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Re0+#4]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Re0+#20], D0Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @fields() {
   %a = load i32, ptr getelementptr ([8 x i32], ptr @words, i32 0, i32 1)

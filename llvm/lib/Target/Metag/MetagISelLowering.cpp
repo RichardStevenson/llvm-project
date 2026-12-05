@@ -48,7 +48,7 @@ using namespace llvm;
 MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
                                          const MetagSubtarget &STI)
     : TargetLowering(TM, STI) {
-  addRegisterClass(MVT::i32, &Metag::GPRRegClass);
+  addRegisterClass(MVT::i32, &Metag::DRRegClass);
   computeRegisterProperties(STI.getRegisterInfo());
 
   setStackPointerRegisterToSaveRestore(Metag::A0StP);
@@ -380,7 +380,7 @@ SDValue MetagTargetLowering::LowerFormalArguments(
   for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
     SDValue Val;
     if (Locs[I].isReg()) {
-      Register VReg = MF.addLiveIn(Locs[I].Reg, &Metag::GPRRegClass);
+      Register VReg = MF.addLiveIn(Locs[I].Reg, &Metag::DRRegClass);
       Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
     } else {
       int FI = MFI.CreateFixedObject(4, Locs[I].Offset, true);
@@ -403,7 +403,7 @@ SDValue MetagTargetLowering::LowerFormalArguments(
 
     // Keep the hidden struct-return pointer: it is also the result.
     if (Flags.isSRet()) {
-      Register Reg = MF.getRegInfo().createVirtualRegister(&Metag::GPRRegClass);
+      Register Reg = MF.getRegInfo().createVirtualRegister(&Metag::DRRegClass);
       FuncInfo->setSRetReturnReg(Reg);
       SDValue Copy = DAG.getCopyToReg(DAG.getEntryNode(), DL, Reg, Val);
       Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Copy, Chain);
@@ -422,7 +422,7 @@ SDValue MetagTargetLowering::LowerFormalArguments(
       int FI = MFI.CreateFixedObject(4, slotOffset(Slot), false);
       if (Slot == Slots)
         FirstFI = FI;
-      Register VReg = MF.addLiveIn(ArgRegs[Slot], &Metag::GPRRegClass);
+      Register VReg = MF.addLiveIn(ArgRegs[Slot], &Metag::DRRegClass);
       SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
       Stores.push_back(
           DAG.getStore(Val.getValue(1), DL, Val, DAG.getFrameIndex(FI, MVT::i32),
@@ -655,8 +655,9 @@ SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   return Chain;
 }
 
-// Inline assembly: "r" is a register of the unit every value lives in.  A
-// register named in braces is found by the generic code.
+// Inline assembly: "r" is a D0 register, which is what inline assembly
+// written for this backend expects.  A register named in braces is found by
+// the generic code.
 std::pair<unsigned, const TargetRegisterClass *>
 MetagTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                                   StringRef Constraint,

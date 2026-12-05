@@ -107,8 +107,8 @@ define i64 @ret_pair(i32 %lo, i32 %hi) {
   ret i64 %r
 }
 ; CHECK-LABEL: _ret_big:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D0Re0], D0Ar2
+; CHECK:       SETD{{[[:space:]]+}}[D1Ar1], D0Ar2
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @ret_big(ptr sret([3 x i32]) %out, i32 %a) {
   store i32 %a, ptr %out

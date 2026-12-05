@@ -61,7 +61,7 @@ BitVector MetagRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
 const TargetRegisterClass *
 MetagRegisterInfo::getPointerRegClass(unsigned Kind) const {
-  return &Metag::GPRRegClass;
+  return &Metag::DRRegClass;
 }
 
 // Offset range that GETx/SETx accept from the stack or frame pointer: a

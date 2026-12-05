@@ -39,10 +39,9 @@ define i32 @indirect(ptr %f, i32 %a) {
 ; CHECK-LABEL: _stackargs:
 ; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #8
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, #3

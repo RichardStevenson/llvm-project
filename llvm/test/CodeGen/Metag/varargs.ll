@@ -13,11 +13,9 @@ declare void @take(ptr)
 
 ; CHECK-LABEL: _first:
 ; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #24
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar3
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0FrT
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
@@ -38,8 +36,7 @@ define i32 @first(i32 %n, ...) {
 ; CHECK-LABEL: _after_wide:
 ; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #16
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar5
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar6
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #12
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #4
@@ -106,11 +103,9 @@ define i32 @pass(i32 %x) {
 }
 ; CHECK-LABEL: _vaarg_inst:
 ; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #24
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar3
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0FrT
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
@@ -132,12 +127,10 @@ define i32 @vaarg_inst(i32 %n, ...) {
 }
 ; CHECK-LABEL: _vaarg_fp:
 ; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #24
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0FrT
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #8
@@ -156,18 +149,16 @@ define double @vaarg_fp(i32 %n, ...) {
 }
 ; CHECK-LABEL: _vaarg_small:
 ; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #24
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar5
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar3
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #4
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0FrT
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Ar2, #255
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D0FrT]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Ar3]
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #24
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP

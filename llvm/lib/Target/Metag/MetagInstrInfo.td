@@ -136,7 +136,7 @@ def ADJCALLSTACKUP
 }
 
 // Address of a stack object; replaced once frame offsets are known.
-def LEAFI : MPseudo<(outs GPR:$dst), (ins memop:$addr), []> {
+def LEAFI : MPseudo<(outs DR:$dst), (ins memop:$addr), []> {
   let Size = 8;
 }
 
@@ -243,21 +243,21 @@ def MOVrr : MInst<(outs AllRegs:$dst), (ins AllRegs:$src),
                   "MOV\t$dst, $src", []>;
 
 let isMoveImm = 1, isReMaterializable = 1, isAsCheapAsAMove = 1 in {
-def MOVri : MInst<(outs GPR:$dst), (ins i32imm:$imm), "MOV\t$dst, #$imm",
-                  [(set GPR:$dst, imm16:$imm)]>;
+def MOVri : MInst<(outs DR:$dst), (ins i32imm:$imm), "MOV\t$dst, #$imm",
+                  [(set DR:$dst, imm16:$imm)]>;
 // Sets the high half; the low half becomes zero.
-def MOVTri : MInst<(outs GPR:$dst), (ins i32imm:$imm), "MOVT\t$dst, #$imm",
-                   [(set GPR:$dst, immHiOnly:$imm)]>;
+def MOVTri : MInst<(outs DR:$dst), (ins i32imm:$imm), "MOVT\t$dst, #$imm",
+                   [(set DR:$dst, immHiOnly:$imm)]>;
 }
 
 // Any other 32-bit constant: high half, then add the low half.
 def : Pat<(i32 imm:$v), (ADDri (MOVTri (HI16 imm:$v)), (LO16 imm:$v))>;
 
 // Address of a symbol, in the same two steps.
-def MOVThi : MInst<(outs GPR:$dst), (ins symop:$sym),
+def MOVThi : MInst<(outs DR:$dst), (ins symop:$sym),
                    "MOVT\t$dst, #HI($sym)", []>;
 let Constraints = "$a = $dst" in
-def ADDlo : MInst<(outs GPR:$dst), (ins GPR:$a, symop:$sym),
+def ADDlo : MInst<(outs DR:$dst), (ins DR:$a, symop:$sym),
                   "ADD\t$dst, $a, #LO($sym)", []>;
 
 def : Pat<(MetagWrapper tglobaladdr:$s),
@@ -293,19 +293,19 @@ def ADDlox : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, symop:$sym),
 let canFoldAsLoad = 1, mayLoad = 1 in {
 def GETD : MInst<(outs AllRegs:$dst), (ins memop:$addr),
                  "GETD\t$dst, $addr", []>;
-def GETW : MInst<(outs GPR:$dst), (ins memop:$addr), "GETW\t$dst, $addr",
-                 [(set GPR:$dst, (zextloadi16 addrW:$addr))]>;
-def GETB : MInst<(outs GPR:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
-                 [(set GPR:$dst, (zextloadi8 addrB:$addr))]>;
+def GETW : MInst<(outs DR:$dst), (ins memop:$addr), "GETW\t$dst, $addr",
+                 [(set DR:$dst, (zextloadi16 addrW:$addr))]>;
+def GETB : MInst<(outs DR:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
+                 [(set DR:$dst, (zextloadi8 addrB:$addr))]>;
 }
 
 let mayStore = 1 in {
 def SETD : MInst<(outs), (ins AllRegs:$src, memop:$addr),
                  "SETD\t$addr, $src", []>;
-def SETW : MInst<(outs), (ins GPR:$src, memop:$addr), "SETW\t$addr, $src",
-                 [(truncstorei16 GPR:$src, addrW:$addr)]>;
-def SETB : MInst<(outs), (ins GPR:$src, memop:$addr), "SETB\t$addr, $src",
-                 [(truncstorei8 GPR:$src, addrB:$addr)]>;
+def SETW : MInst<(outs), (ins DR:$src, memop:$addr), "SETW\t$addr, $src",
+                 [(truncstorei16 DR:$src, addrW:$addr)]>;
+def SETB : MInst<(outs), (ins DR:$src, memop:$addr), "SETB\t$addr, $src",
+                 [(truncstorei8 DR:$src, addrB:$addr)]>;
 }
 
 // Short loads into any unit, for the peephole pass.
@@ -317,7 +317,7 @@ def GETBx : MInst<(outs AllRegs:$dst), (ins memop:$addr), "GETB\t$dst, $addr",
 }
 
 def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
-def : Pat<(store GPR:$src, addrD:$addr), (SETD GPR:$src, addrD:$addr)>;
+def : Pat<(store DR:$src, addrD:$addr), (SETD DR:$src, addrD:$addr)>;
 
 def : Pat<(extloadi16 addrW:$addr), (GETW addrW:$addr)>;
 def : Pat<(extloadi8 addrB:$addr), (GETB addrB:$addr)>;
@@ -385,14 +385,14 @@ def Bcc : MInst<(outs), (ins brtarget:$dst, ccop:$cc), "B$cc\t$dst",
                 [(MetagBrCC bb:$dst, imm:$cc)]>;
 
 let isBarrier = 1, isIndirectBranch = 1 in
-def BRIND : MInst<(outs), (ins GPR:$r), "MOV\tPC, $r", [(brind GPR:$r)]>;
+def BRIND : MInst<(outs), (ins DR:$r), "MOV\tPC, $r", [(brind DR:$r)]>;
 }
 
 // Becomes a conditional branch around a copy.
 let usesCustomInserter = 1, Uses = [CC] in
-def SELECT : MPseudo<(outs GPR:$dst), (ins GPR:$t, GPR:$f, i32imm:$cc),
-                     [(set GPR:$dst,
-                           (MetagSelectCC GPR:$t, GPR:$f, imm:$cc))]>;
+def SELECT : MPseudo<(outs DR:$dst), (ins DR:$t, DR:$f, i32imm:$cc),
+                     [(set DR:$dst,
+                           (MetagSelectCC DR:$t, DR:$f, imm:$cc))]>;
 
 // Conditional forms: the destination changes only if the condition holds,
 // so its old value is an input.  The peephole pass makes these from a
@@ -414,9 +414,9 @@ def SUBcc : MInst<(outs GPR:$dst), (ins GPR:$old, i32imm:$imm, ccop:$cc),
 let isCall = 1, Defs = [D1RtP, CC] in {
 def CALLR : MInst<(outs), (ins calltarget:$dst), "CALLR\tD1RtP, $dst", []>;
 // An indirect call swaps the target, placed in D1RtP, with the PC.
-def CALLreg : MInst<(outs), (ins GPR:$r),
+def CALLreg : MInst<(outs), (ins DR:$r),
                     "MOV\tD1RtP, $r\n\tSWAP\tPC, D1RtP",
-                    [(MetagCall GPR:$r)]> {
+                    [(MetagCall DR:$r)]> {
   let Size = 8;
 }
 }

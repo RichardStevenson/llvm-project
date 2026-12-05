@@ -10,16 +10,14 @@
 @arr = global [8 x i32] zeroinitializer
 
 ; CHECK-LABEL: _load:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D0Re0]
+; CHECK:       GETD{{[[:space:]]+}}D0Re0, [D1Ar1]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @load(ptr %p) {
   %v = load i32, ptr %p
   ret i32 %v
 }
 ; CHECK-LABEL: _loadoff:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D0Re0+#12]
+; CHECK:       GETD{{[[:space:]]+}}D0Re0, [D1Ar1+#12]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @loadoff(ptr %p) {
   %q = getelementptr i32, ptr %p, i32 3
@@ -27,8 +25,7 @@ define i32 @loadoff(ptr %p) {
   ret i32 %v
 }
 ; CHECK-LABEL: _store:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D0Re0+#-8], D0Ar2
+; CHECK:       SETD{{[[:space:]]+}}[D1Ar1+#-8], D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @store(ptr %p, i32 %v) {
   %q = getelementptr i32, ptr %p, i32 -2
@@ -46,11 +43,10 @@ define i32 @loadfar(ptr %p) {
   ret i32 %v
 }
 ; CHECK-LABEL: _bytes:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  GETB{{[[:space:]]+}}D0Ar2, [D0Re0]
-; CHECK-NEXT:  GETB{{[[:space:]]+}}D0Re0, [D0Re0+#1]
-; CHECK-NEXT:  XSDB{{[[:space:]]+}}D0Re0, D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK:       GETB{{[[:space:]]+}}D0Re0, [D1Ar1]
+; CHECK-NEXT:  GETB{{[[:space:]]+}}D0Ar2, [D1Ar1+#1]
+; CHECK-NEXT:  XSDB{{[[:space:]]+}}D0Ar2, D0Ar2
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @bytes(ptr %p) {
   %a = load i8, ptr %p
@@ -62,9 +58,8 @@ define i32 @bytes(ptr %p) {
   ret i32 %r
 }
 ; CHECK-LABEL: _halves:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK-NEXT:  SETB{{[[:space:]]+}}[D0Re0+#2], D0Ar2
-; CHECK-NEXT:  SETW{{[[:space:]]+}}[D0Re0], D0Ar2
+; CHECK:       SETB{{[[:space:]]+}}[D1Ar1+#2], D0Ar2
+; CHECK-NEXT:  SETW{{[[:space:]]+}}[D1Ar1], D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @halves(ptr %p, i32 %v) {
   %t = trunc i32 %v to i16

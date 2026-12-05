@@ -25,8 +25,7 @@ define i32 @imm(i32 %a) {
 }
 
 ; CHECK-LABEL: _mem:
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D1Ar1
-; CHECK:       GETD{{[[:space:]]+}}D0Re0, [D0Re0]
+; CHECK:       GETD{{[[:space:]]+}}D0Re0, [D1Ar1]
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @mem(ptr %p) {
   %r = call i32 asm "GETD $0, $1", "=r,*m"(ptr elementtype(i32) %p)
