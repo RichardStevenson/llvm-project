@@ -103,3 +103,22 @@ void *memset(void *d, int c, unsigned n) {
     *a++ = (unsigned char)c;
   return d;
 }
+
+/* Not-a-number tests.  The reference library has these two as routines
+   that return without a result (its own compiler never calls them), so
+   --lib1-skip must leave its versions out.  No floating-point operation is
+   used here: the values are looked at as bits. */
+int __unordsf2(float a, float b) {
+  union { float f; u32 u; } x, y;
+  x.f = a;
+  y.f = b;
+  return (x.u & 0x7fffffffu) > 0x7f800000u || (y.u & 0x7fffffffu) > 0x7f800000u;
+}
+
+int __unorddf2(double a, double b) {
+  union { double d; u64 u; } x, y;
+  x.d = a;
+  y.d = b;
+  return (x.u & 0x7fffffffffffffffull) > 0x7ff0000000000000ull ||
+         (y.u & 0x7fffffffffffffffull) > 0x7ff0000000000000ull;
+}
