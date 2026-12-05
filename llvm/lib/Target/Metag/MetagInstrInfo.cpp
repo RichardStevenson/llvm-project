@@ -133,6 +133,11 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
     if (!sameUnit(MI, 0, 1))
       return "sign extension needs source and destination in one unit";
     return nullptr;
+  case Metag::MIN:
+  case Metag::MAX:
+    if (!sameUnit(MI, 0, 1) || !sameUnit(MI, 1, 2))
+      return "MIN and MAX need their three registers in one unit";
+    return nullptr;
   case Metag::ADDcc:
   case Metag::SUBcc:
     if (MI.getOperand(0).getReg() != MI.getOperand(1).getReg())

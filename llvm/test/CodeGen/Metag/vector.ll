@@ -7,12 +7,11 @@
 ; RUN: llc -mtriple=metag < %s | FileCheck %s
 
 ; CHECK-LABEL: _vec_cmp:
-; CHECK:       CMP{{[[:space:]]+}}D0Ar2, D0Ar4
-; CHECK-NEXT:  MOVLE{{[[:space:]]+}}D0Ar2, D0Ar4
-; CHECK:       CMP{{[[:space:]]+}}D1Ar1, D1Ar3
-; CHECK-NEXT:  MOVLE{{[[:space:]]+}}D1Ar1, D1Ar3
-; CHECK:       MOV{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, D1Ar1
+; CHECK:       MOV{{[[:space:]]+}}D0Ar6, D1Ar3
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0FrT, D1Ar1
+; CHECK-NEXT:  MAX{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
+; CHECK-NEXT:  MAX{{[[:space:]]+}}D0Ar2, D0FrT, D0Ar6
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define <2 x i32> @vec_cmp(<2 x i32> %a, <2 x i32> %b) {
   %c = icmp sgt <2 x i32> %a, %b

@@ -261,6 +261,16 @@ defm LSL : SHIFT<"LSL", shl>;
 defm LSR : SHIFT<"LSR", srl>;
 defm ASR : SHIFT<"ASR", sra>;
 
+// Signed minimum and maximum: the three registers in one unit (D0 here),
+// no immediate form.  Whether they leave the flags alone is not known, so
+// they are taken to change them.
+let Defs = [CC], isCommutable = 1 in {
+def MIN : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b), "MIN\t$dst, $a, $b",
+                [(set GPR:$dst, (smin GPR:$a, GPR:$b))]>;
+def MAX : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b), "MAX\t$dst, $a, $b",
+                [(set GPR:$dst, (smax GPR:$a, GPR:$b))]>;
+}
+
 // Source and destination in one unit (D0 here).
 def XSDB : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDB\t$dst, $a",
                  [(set GPR:$dst, (sext_inreg GPR:$a, i8))]>;

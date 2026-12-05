@@ -98,6 +98,7 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS},
                      MVT::i32, Expand);
 
+  setOperationAction({ISD::SMIN, ISD::SMAX}, MVT::i32, Legal);
   setOperationAction(
       {ISD::ROTL, ISD::ROTR, ISD::BSWAP, ISD::CTLZ, ISD::CTTZ, ISD::CTPOP},
       MVT::i32, Expand);

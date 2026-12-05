@@ -158,27 +158,18 @@ end:
 ; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar2, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
-; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_3
-; CHECK-NEXT: .LBB4_7:
-; CHECK:       LSR{{[[:space:]]+}}D0Ar2, D0Re0, #25
-; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, #7
-; CHECK-NEXT:  OR{{[[:space:]]+}}D0Re0, D0Re0, D0Ar2
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
-; CHECK-NEXT:  BR{{[[:space:]]+}}1f
-; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_8
-; CHECK-NEXT: 1:
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #32767
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #-32768
 ; CHECK-NEXT: .LBB4_3:
-; CHECK:       GETD{{[[:space:]]+}}D1Re0, [D1Ar1+#4++]
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D1Re0, #32767
-; CHECK-NEXT:  BLT{{[[:space:]]+}}.LBB4_5
-; CHECK:       MOV{{[[:space:]]+}}D1Re0, #32767
-; CHECK-NEXT: .LBB4_5:
-; CHECK:       CMP{{[[:space:]]+}}D1Re0, #-32768
-; CHECK-NEXT:  BGT{{[[:space:]]+}}.LBB4_7
-; CHECK:       MOV{{[[:space:]]+}}D1Re0, #-32768
-; CHECK-NEXT:  B{{[[:space:]]+}}.LBB4_7
-; CHECK-NEXT: .LBB4_8:
-; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+; CHECK:       GETD{{[[:space:]]+}}D0Ar6, [D1Ar1+#4++]
+; CHECK-NEXT:  MIN{{[[:space:]]+}}D0Ar6, D0Ar6, D0Ar2
+; CHECK-NEXT:  LSR{{[[:space:]]+}}D1Re0, D0Re0, #25
+; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, #7
+; CHECK-NEXT:  OR{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
+; CHECK-NEXT:  MAX{{[[:space:]]+}}D0Ar6, D0Ar6, D0Ar4
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D0Ar6
+; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB4_3
+; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
 ; CHECK-NEXT: .LBB4_1:
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
