@@ -8,12 +8,22 @@
 ! A test reports (tag, value) pairs by writing two words to a port that the
 ! emulator logs.  After main returns, the pair (0xdead0000, result) marks
 ! the end of the run.  REPORT_HI and REPORT_LO are the halves of the port
-! address (set with --defsym).
+! address (set with --defsym).  Assembled with --defsym CXXRT=1 for C++
+! programs, it runs the constructors of global objects before main and the
+! destructors registered with __cxa_atexit after it (see cxxrt.c).
 
 	.text
 	.global	_start
 _start:
+	.ifdef	CXXRT
+	CALLR	D1RtP, ___cxxrt_init
+	.endif
 	CALLR	D1RtP, _main
+	.ifdef	CXXRT
+	MOV	D0.5, D0Re0
+	CALLR	D1RtP, ___cxxrt_fini
+	MOV	D0Re0, D0.5
+	.endif
 	MOVT	D0Ar2, #REPORT_HI
 	ADD	D0Ar2, D0Ar2, #REPORT_LO
 	MOVT	D0Ar4, #0xdead

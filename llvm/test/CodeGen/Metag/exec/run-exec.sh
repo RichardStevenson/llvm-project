@@ -11,7 +11,10 @@
 # they report.  Nothing here is specific to one emulator or board: every
 # tool, address and command-line detail is an argument.
 #
-# usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3 | 4 | 5
+# usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3 | 4 | 5 | 6
+#        or driver: rung 1 again with the Clang driver doing every step
+#        (compile, assemble, link) and no flags beyond the target; needs
+#        metag-linux-as and metag-linux-ld beside --as
 #        or slots: where each argument word goes, for the signatures in
 #        slots/slots.py, checked against the slot rule for both compilers
 #        or extra: the pairs in extra/ (NAME.ll beside NAME.c is what llc is
@@ -113,7 +116,7 @@ ref_cc() {
 tst_cc() {
   local o=$1 c=$2; shift 2
   if [ -n "$self" ]; then ref_cc "$o" "$c" -O1; return; fi
-  "$clang" --target=metag -fno-integrated-as -ffreestanding -fno-builtin -funsigned-char \
+  "$clang" --target=metag -ffreestanding -fno-builtin \
     -I"$here" -DREPORT_PORT=${port}u "$@" -S -o "${o%.o}.s" "$c" || return 1
   "$as" -o "$o" "${o%.o}.s"
 }
@@ -125,6 +128,9 @@ runtime() {
   mkdir -p "$work/rt"
   "$as" --defsym REPORT_HI=$((port >> 16)) --defsym REPORT_LO=$((port & 0xffff)) \
     -o "$work/rt/crt0.o" "$here/crt0.S" || return 1
+  "$as" --defsym REPORT_HI=$((port >> 16)) --defsym REPORT_LO=$((port & 0xffff)) \
+    --defsym CXXRT=1 -o "$work/rt/crt0-cxx.o" "$here/crt0.S" || return 1
+  ref_cc "$work/rt/cxxrt.o" "$here/cxxrt.c" -O1 || return 1
   ref_cc "$work/rt/support.o" "$here/support.c" -O1 || return 1
   rtobjs="$work/rt/support.o"
   if [ -n "$lib1" ]; then
@@ -142,7 +148,7 @@ runtime() {
 link_image() {
   local n=$1; shift
   need mkldr mkldr; need load load; need stack stack
-  "$ld" -Ttext "$load" -e _start -o "$work/$n.elf" "$work/rt/crt0.o" "$@"     $(cat "$work/rt/done") || return 1
+  "$ld" -Ttext "$load" -e _start -o "$work/$n.elf" "${crt0:-$work/rt/crt0.o}" "$@"     $(cat "$work/rt/done") || return 1
   "$objcopy" -O binary "$work/$n.elf" "$work/$n.bin" || return 1
   $mkldr "$work/$n.bin" "$work/$n.ldr" "$load" "$stack" > "$work/$n.mkldr.log" || return 1
 }
@@ -299,14 +305,54 @@ PY
 rung3() {
   need clang clang
   runtime || { say "FAIL rung 3"; fail=1; return; }
-  if tst_cc "$work/rung3-tst.o" "$here/rung3.cpp" --driver-mode=g++ -std=c++17 \
-       -fno-exceptions -fno-rtti -nostdinc++ $opt &&
+  if tst_cc "$work/rung3-tst.o" "$here/rung3.cpp" --driver-mode=g++ -std=c++17 $opt &&
      link_image rung3-tst "$work/rung3-tst.o" && run_image rung3-tst &&
      $hostcxx -std=c++17 -O1 -DHOST_BUILD -I"$here" -o "$work/rung3-host" "$here/rung3.cpp"; then
     "$work/rung3-host" > "$work/rung3-host.out"
     compare rung3-host rung3-tst "rung 3 (freestanding C++17 against a host build)" "00005"
   else
     say "FAIL rung 3"; fail=1
+  fi
+}
+
+# C++ that needs the runtime in cxxrt.c and the start-up that runs
+# constructors and destructors.
+rung6() {
+  need clang clang
+  runtime || { say "FAIL rung 6"; fail=1; return; }
+  if tst_cc "$work/rung6-tst.o" "$here/rung6.cpp" --driver-mode=g++ -std=c++17 $opt &&
+     crt0="$work/rt/crt0-cxx.o" link_image rung6-tst "$work/rung6-tst.o" "$work/rt/cxxrt.o" &&
+     run_image rung6-tst &&
+     $hostcxx -std=c++17 -O1 -DHOST_BUILD -I"$here" -o "$work/rung6-host" "$here/rung6.cpp"; then
+    "$work/rung6-host" > "$work/rung6-host.out"
+    compare rung6-host rung6-tst "rung 6 (C++ with global objects, local statics and the heap, against a host build)" "00008"
+  else
+    say "FAIL rung 6"; fail=1
+  fi
+}
+
+# Rung 1's test with nothing but the driver: clang compiles and runs the
+# assembler, clang runs the linker, and no flag says how.
+rung_driver() {
+  need clang clang
+  runtime || { say "FAIL driver"; fail=1; return; }
+  local b; b=$(dirname "$as")
+  if [ ! -x "$b/metag-linux-as" ] || [ ! -x "$b/metag-linux-ld" ]; then
+    say "FAIL driver: no metag-linux-as and metag-linux-ld beside $as"; fail=1; return
+  fi
+  if ref_cc "$work/drv-main.o" "$here/rung1_main.c" $refopt &&
+     ref_cc "$work/drv-ref.o" "$here/rung1_leaf.c" $refopt &&
+     link_image drv-ref "$work/drv-main.o" "$work/drv-ref.o" && run_image drv-ref &&
+     "$clang" --target=metag -B"$b" -ffreestanding -I"$here" -DREPORT_PORT=${port}u $opt \
+       -c -o "$work/drv-tst.o" "$here/rung1_leaf.c" &&
+     "$clang" --target=metag -B"$b" -Wl,-Ttext,"$load" -e _start -o "$work/drv-tst.elf" \
+       "$work/rt/crt0.o" "$work/drv-main.o" "$work/drv-tst.o" $(cat "$work/rt/done") &&
+     "$objcopy" -O binary "$work/drv-tst.elf" "$work/drv-tst.bin" &&
+     $mkldr "$work/drv-tst.bin" "$work/drv-tst.ldr" "$load" "$stack" > "$work/drv-tst.mkldr.log" &&
+     run_image drv-tst; then
+    compare drv-ref drv-tst "driver (rung 1 compiled, assembled and linked by clang alone)"
+  else
+    say "FAIL driver"; fail=1
   fi
 }
 
@@ -334,6 +380,8 @@ for r in $rungs; do
     3) rung3 ;;
     4) rung4 ;;
     5) rung5 ;;
+    6) rung6 ;;
+    driver) rung_driver ;;
     slots) rung_slots ;;
     extra) each_pair extra ;;
     gaps) keep=$fail; each_pair gaps; fail=$keep ;;
