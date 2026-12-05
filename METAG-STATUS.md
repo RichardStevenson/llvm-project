@@ -9,7 +9,7 @@ ran on hardware.
 | | |
 |---|---|
 | LLVM | 23.1.7, tag `llvmorg-23.1.7` (commit `6532c2154`), shallow clone |
-| Branch | `metag/23.1.7`; tags `rung-0` … `rung-5` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the commit this report describes |
+| Branch | `metag/23.1.7`; tags `rung-0` … `rung-6` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the end of the second round, `cxx-runtime` the commit this report describes |
 | Triple | `metag` (`llc -mtriple=metag`, `clang --target=metag`) |
 | Output | assembly text only, for the existing GNU assembler (binutils 2.30 `metag-linux-as`) and linker |
 | Build | `-DLLVM_TARGETS_TO_BUILD="" -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Metag -DLLVM_ENABLE_PROJECTS=clang` |
@@ -18,20 +18,23 @@ Size of the new target, in lines:
 
 | Part | Files | Lines |
 |---|---:|---:|
-| Edits to existing LLVM and Clang files (triple, data layout, runtime-library entry, build lists, Clang target table, Clang ABI hook-up, record layout) | 11 | 42 |
+| Edits to existing LLVM and Clang files (triple, data layout, runtime-library entry, build lists, Clang target table, Clang ABI hook-up, record layout, driver defaults) | 16 | 55 added, 3 removed |
 | Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,348, CMake 88) | 36 | 2,886 |
 | Clang target, `clang/lib/Basic/Targets/Metag.{h,cpp}` | 2 | 112 |
 | Clang ABI description, `clang/lib/CodeGen/Targets/Metag.cpp` | 1 | 138 |
+| Clang driver toolchain, `clang/lib/Driver/ToolChains/Metag.{h,cpp}` | 2 | 167 |
 | Text tests, `llvm/test/CodeGen/Metag/*.ll` | 10 | 857 |
-| Clang tests, `clang/test/CodeGen/metag-abi.c`, `clang/test/Sema/metag-record-layout.c` | 2 | 114 |
-| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` | 58 | 3,148 |
+| Clang tests, `clang/test/{CodeGen/metag-abi.c,Sema/metag-record-layout.c,Driver/metag-toolchain.c}` | 3 | 144 |
+| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` (of which the C++ runtime `cxxrt.c` is 124) | 60 | 3,798 |
 
 The backend covers what was asked and no more: move, add, subtract, logic,
 shifts, multiply, compare, conditional and unconditional branch, call and
 return, 32/16/8-bit load and store with base plus offset, and 32-bit
 constants; and, since the second round, the reference compiler's rules for
 structs passed and returned by value, for record layout and for variadic
-functions. There is no MiniM, conditional execution, hardware loop, DSP form,
+functions; and, since the third round, driver defaults and what C++ with
+global objects, local statics and the heap needs at run time. There is no
+MiniM, conditional execution, hardware loop, DSP form,
 64-bit paired access, object-file writer, debug information or performance
 work.
 
@@ -50,6 +53,8 @@ images in the emulator and compares every value the program reports.
 | 3 | A freestanding C++17 file (`exec/rung3.cpp`: templates, lambdas, `constexpr` tables, a fixed-point class with overloaded operators driving oscillators, virtual calls, structured bindings, fold expressions; `-fno-exceptions -fno-rtti`, no heap, integers only) built with `clang++`, against a host build of the same file | **pass [emulator]**: 26 of 26 reports identical to the host's at `-O0`, `-O1`, `-O2`, `-Os` |
 | 4 | Structs by value and returned, in both call directions (`exec/rung4_*`): 22 argument cases (structs of 1 to 8, 12 and 40 words; before and after scalar arguments; two that straddle the register/stack boundary; char, short, 64-bit, double and nested members; a union) and 15 return cases (9 in registers, 6 through a hidden pointer), three seeds each, also through function pointers. The file is built twice, once by each compiler, and every function in one copy calls its twin in the other | **pass [emulator]**: 229 of 229 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
 | 5 | Variadic functions and `va_list`, in both call directions (`exec/rung5_*`): 35 cases reading `int`, `long long`, `double`, pointers and structs of one to five words; named arguments that fill none, some or all of the argument registers (including a named `long long` and a named struct); a `va_list` started in one compiler's code and read in the other's; `va_copy` | **pass [emulator]**: 211 of 211 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
+| 6 | C++ that needs a runtime (`exec/rung6.cpp`, linked with `exec/cxxrt.c`): 89 events reported in order. Global objects constructed before `main` and destroyed after it in reverse, an array of objects, a global that owns heap memory until exit, template and inline statics, local statics (one first reached from a global constructor), `new`/`delete` through a base with a virtual destructor, `new[]`/`delete[]` with destructors, placement `new`, calls and a deleting destructor through a second base (thunks), a virtual base, pointers to member functions and data, a vector over raw storage, an owning pointer, a type-erased callable holding lambdas, and the count of live heap blocks at each stage and after the last destructor | **pass [emulator]**: 89 of 89 reports identical to a host build's at `-O0`, `-O1`, `-O2`, `-Os` |
+| driver | Rung 1 again with the Clang driver doing every step and no flag beyond `--target=metag` and where the GNU tools are (`-B`): `clang -c` runs the assembler, `clang … -o` runs the linker | **pass [emulator]**: 52 of 52 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
 | slots | Where each argument word goes (`exec/slots/`): 111 generated signatures, 521 argument words, the six argument registers and 24 stack words recorded at the call and compared with the rule below | **pass [emulator]**: 0 mismatches for gcc and for clang at `-O0`, `-O1`, `-O2`, `-Os` |
 
 Outside the ladder, sixteen more pairs in `exec/extra/` pass **[emulator]**
@@ -79,18 +84,33 @@ compiler, `llc`, `clang`, and the kernels file for rung 2b.
     run-exec.sh --work DIR --llc …/llc --clang …/clang --ref-cc "…/xgcc -B… -mno-minim" \
       --as …/metag-linux-as --ld …/metag-linux-ld --lib1funcs …/lib1funcs.asm \
       --mkldr CMD --load ADDR --stack ADDR --emu "CMD … -ldr" --emu-env "…" \
-      --report-port ADDR --kernels FILE.c   0 1 2 kernels 3 4 5 slots extra gaps
+      --report-port ADDR --kernels FILE.c   0 driver 1 2 kernels 3 4 5 6 slots extra gaps
 
 Text tests: `llvm-lit llvm/test/CodeGen/Metag` (10 of 10 pass). The two Clang
-tests were checked by running their RUN lines by hand (`clang -cc1 -triple
-metag …` into `FileCheck`, and `-fsyntax-only -verify`); both pass. Clang's
+tests and the driver test were checked by running their RUN lines by hand
+(`clang -cc1 -triple metag …` into `FileCheck`, `-fsyntax-only -verify`, and
+`clang --target=metag -###` into `FileCheck`); all pass. Clang's
 own test suite is not configured in this build (`CLANG_INCLUDE_TESTS=OFF`).
 
-Flags clang needs on every compile, because no driver defaults were edited:
-`--target=metag -fno-integrated-as` (there is no integrated assembler; without
-it clang emits `.addrsig`, which the assembler rejects) and `-funsigned-char`
-(plain `char` is unsigned in the reference compiler's ABI). The tests also use
-`-ffreestanding -fno-builtin`.
+`clang --target=metag` needs no further flags since the third round. The
+driver now has a toolchain for the target with these defaults:
+
+- plain `char` is unsigned, as in the reference compiler's ABI;
+- no frame pointer;
+- no integrated assembler: `clang -c` writes assembly and runs
+  `metag-linux-as`, looked for in `-B` directories, beside `clang` and on
+  `PATH` (if it is missing the error names it);
+- linking runs `metag-linux-ld` (or `--ld-path=`) on what the command line
+  names and nothing else. There is no platform behind the target, so start-up
+  code, a linker script or section addresses, and the runtime routines are
+  the program's to give;
+- C++ is compiled with `-fno-exceptions -fno-rtti` unless asked otherwise: a
+  `throw` or `try` is a compile error, not a link error. There is no
+  unwinder, and no library holding the `type_info` classes that RTTI data
+  refers to.
+
+The tests add `-ffreestanding -fno-builtin`, which stay a choice: without
+them Clang assumes a hosted C library.
 
 ## Failures, each with its smallest source
 
@@ -167,8 +187,9 @@ Not failures of the compiler, but limits that were met:
 - 64-bit division needs `__udivdi3` and friends, which the test runtime does
   not have (the reference build fails to link in the same way).
 - A stack frame larger than 64K is a fatal error by design.
-- C++ static constructors and guarded local statics need start-up and runtime
-  support that the test start-up code does not provide; rung 3 uses neither.
+- The array form of `new` needs `operator new[]`, and a class with a virtual
+  destructor needs `operator delete` even if nothing is ever deleted (the
+  deleting destructor refers to it); both are in `cxxrt.c`.
 
 Not tested at all: nested
 functions, anything with exceptions or RTTI, MiniM interworking, thread-local
@@ -184,7 +205,8 @@ known length (3,000,001 and 12,000,001 instructions, both read back as exactly
 1,000, which is coarse for the shortest kernels. Each count includes the same
 gcc-built driver around the kernel. Bytes are the size of each function.
 The table was measured again after the second round (structs, record layout,
-variadic functions): every total is unchanged.
+variadic functions) and the third (driver defaults, among them no frame
+pointer): every total is unchanged.
 
 | id | kernel | checksum (both) | gcc -O2 instr | clang -O2 instr | ratio | gcc -O1 instr | clang -Os instr | gcc -O2 bytes | clang -O2 bytes | clang -Os bytes |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -359,21 +381,67 @@ the unnamed register slots in a variadic function's prologue, and lowers
 `va_start` and the `va_arg` instruction. Record layout is one clause in
 Clang's record layout builder.
 
+## C++: what there is and what there is not
+
+There is no gcc C++ compiler for this core in the reference toolchain, so
+C++ results are compared with a host build of the same source (rungs 3 and
+6), and there is no existing C++ ABI to match: Clang's ordinary (Itanium)
+rules apply, on top of the C rules above. C++ meets gcc-built code only
+through `extern "C"`.
+
+**What a program has to link** (all in `exec/cxxrt.c`, 124 lines of C that
+either compiler can build; the tests build it with gcc):
+
+| Need | Routine | Supplied by the program |
+|---|---|---|
+| Constructors of global objects | `__cxxrt_init` walks `.init_array` (the linker's `__init_array_start`/`__init_array_end`); start-up calls it before `main` | start-up code that calls it (`exec/crt0.S` assembled with `CXXRT`) |
+| Destructors of globals and local statics | `__cxa_atexit`, `__cxa_finalize`, `__dso_handle`; start-up calls `__cxxrt_fini` after `main` | a table size (64 entries by default) |
+| Local statics | `__cxa_guard_acquire`, `__cxa_guard_release`, `__cxa_guard_abort` | on a system with threads, locking versions of these three |
+| `new`, `delete`, array and sized forms | `_Znwj`, `_Znaj`, `_ZdlPv`, `_ZdaPv`, `_ZdlPvj`, `_ZdaPvj` | `malloc`, `free`, `abort` |
+| A call to a pure virtual function | `__cxa_pure_virtual` | `abort` |
+
+Because destructors are registered with `__cxa_atexit` and a module handle
+(`__dso_handle`), a loader can run one module's destructors when it unloads
+it by calling `__cxa_finalize` with that module's handle. That use was not
+tested: every test is one image.
+
+**Not there.**
+
+- **A standard library.** No `<vector>`, `<string>`, `<memory>`, `<new>` or
+  `<utility>`; only Clang's own C headers (`<stdint.h>`, `<stddef.h>`,
+  `<stdarg.h>` and the like). Rung 6 declares placement `new` itself.
+- **Exceptions and RTTI**, hence `dynamic_cast` and `typeid`. Both are off by
+  default and nothing was tested with them on.
+- **Thread-safe local statics.** The compiled code calls the guard routines,
+  but the ones in `cxxrt.c` are for a single thread.
+- **Over-aligned `new`** (`operator new(size_t, std::align_val_t)`) and
+  **thread-local storage**.
+
+**Not exercised.** `__cxa_pure_virtual`, `__cxa_guard_abort`, a full
+`__cxa_atexit` table, an out-of-memory `new`, and `__cxa_finalize` for one
+module: a host build cannot be the reference for these.
+
 ## What the next rung would need
 
 In the order that would unblock real code soonest:
 
-1. **Driver defaults** so the flags above are not needed (unsigned `char`, no
-   integrated assembler), and a `MetagToolChain` that runs the GNU assembler
-   and linker, so `clang file.c -o file` works.
-2. **Variable-sized stack objects** (failure 1): a frame pointer in A0FrP.
+1. **Wider differential testing.** C++ cannot be cross-checked against gcc,
+   so confidence has to come from volume: more C compared with gcc 4.2.4 and
+   more C++ compared with a host build, ideally generated programs, before
+   any Clang-built code is trusted outside the emulator.
+2. **Performance**, in the order the kernel table suggests: flag-setting
+   arithmetic and add with carry, post-increment and register-indexed
+   addressing, the D1 and address units as allocatable classes (which needs
+   a real unit-assignment scheme), hardware loops, and MiniM. C++ can only
+   run at this backend's code quality, and leans harder on inlining and
+   registers than the C kernels do.
 3. **Inline assembly register constraints** (failure 2), which existing
-   hand-tuned sources for this core use.
-4. Then the performance work left out here, in the order the kernel table
-   suggests: flag-setting arithmetic and add with carry, post-increment and
-   register-indexed addressing, the D1 and address units as allocatable
-   classes (which needs a real unit-assignment scheme), hardware loops, and
-   MiniM.
+   hand-tuned sources for this core use, and which C++ meets as soon as it
+   includes a header that has them.
+4. **Variable-sized stack objects** (failure 1): a frame pointer in A0FrP.
+5. **A decision on a library** for C++: none (as now), a small set of
+   freestanding headers, or a port of a standard library's freestanding
+   part.
 
 gcc 4.2.4 remains the only compiler for anything that ships: this backend has
 passed the tests above in an emulator and nothing else.
