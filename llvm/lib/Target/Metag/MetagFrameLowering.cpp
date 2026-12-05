@@ -72,7 +72,10 @@ MetagFrameLowering::MetagFrameLowering(const MetagSubtarget &STI)
                           Align(8)) {}
 
 bool MetagFrameLowering::hasFPImpl(const MachineFunction &MF) const {
-  return MF.getFrameInfo().hasVarSizedObjects();
+  // A function that calls __builtin_setjmp: longjmp restores A0FrP and
+  // A0StP from the buffer, so the frame must be addressed from A0FrP.
+  return MF.getFrameInfo().hasVarSizedObjects() ||
+         MF.getInfo<MetagMachineFunctionInfo>()->callsSjLjSetjmp();
 }
 
 // The two halves of pair 4 to 7.

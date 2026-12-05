@@ -78,6 +78,10 @@ public:
   std::string_view getClobbers() const override { return ""; }
 
   bool hasBitIntType() const override { return true; }
+
+  // __builtin_setjmp and __builtin_longjmp (the back end lowers
+  // llvm.eh.sjlj.setjmp and llvm.eh.sjlj.longjmp).
+  bool hasSjLjLowering() const override { return true; }
 };
 
 } // namespace targets

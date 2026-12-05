@@ -14,3 +14,6 @@
 
 def CSR_Metag : CalleeSavedRegs<(add D0_5, D0_6, D0_7, D1_5, D1_6, D1_7,
                                      D1RtP)>;
+
+// Nothing is preserved: the resume point of __builtin_setjmp.
+def CSR_NoRegs : CalleeSavedRegs<(add)>;

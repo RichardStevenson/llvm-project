@@ -32,6 +32,9 @@ class MetagMachineFunctionInfo : public MachineFunctionInfo {
   /// prologue pushes; zero if the registers are saved one by one.
   unsigned SavedPairs = 0;
 
+  /// The function calls __builtin_setjmp, so it keeps a frame pointer.
+  bool CallsSjLjSetjmp = false;
+
 public:
   MetagMachineFunctionInfo() = default;
   MetagMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI) {
@@ -53,6 +56,9 @@ public:
 
   unsigned getSavedPairs() const { return SavedPairs; }
   void setSavedPairs(unsigned Pairs) { SavedPairs = Pairs; }
+
+  bool callsSjLjSetjmp() const { return CallsSjLjSetjmp; }
+  void setCallsSjLjSetjmp(bool V) { CallsSjLjSetjmp = V; }
 };
 
 } // namespace llvm

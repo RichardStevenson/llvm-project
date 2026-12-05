@@ -48,6 +48,9 @@ public:
 } // end anonymous namespace
 
 void MetagAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  // Only a CFG edge to the resume block of __builtin_setjmp.
+  if (MI->getOpcode() == Metag::SJLJ_SETUP)
+    return;
   // A unit rule broken here would only show as an assembler error later
   // (or, for a form the assembler takes, as a wrong result): stop now.
   if (const char *Err = Metag::unitError(*MI))

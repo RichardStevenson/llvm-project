@@ -46,6 +46,10 @@ MetagRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   return CSR_Metag_RegMask;
 }
 
+const uint32_t *MetagRegisterInfo::getNoPreservedMask() const {
+  return CSR_NoRegs_RegMask;
+}
+
 BitVector MetagRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   Reserved.set(Metag::A0StP);

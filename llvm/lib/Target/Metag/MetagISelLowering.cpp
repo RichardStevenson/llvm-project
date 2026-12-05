@@ -112,6 +112,10 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
   setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Expand);
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
+  // __builtin_setjmp and __builtin_longjmp.  Custom rather than Legal (the
+  // legaliser would take Legal for Expand); LowerOperation keeps them.
+  setOperationAction(ISD::EH_SJLJ_SETJMP, MVT::i32, Custom);
+  setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
 
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(4));
@@ -275,6 +279,14 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
     return lowerRETURNADDR(Op, DAG);
   case ISD::FRAMEADDR:
     return lowerFRAMEADDR(Op, DAG);
+  case ISD::EH_SJLJ_SETJMP:
+    // Selected as it is (SJLJ_SETJMP); the function needs a frame pointer.
+    DAG.getMachineFunction()
+        .getInfo<MetagMachineFunctionInfo>()
+        ->setCallsSjLjSetjmp(true);
+    return Op;
+  case ISD::EH_SJLJ_LONGJMP:
+    return Op;
   default:
     llvm_unreachable("unexpected operation to lower");
   }
@@ -473,11 +485,115 @@ static MachineBasicBlock *emitCopyWords(MachineInstr &MI,
   return ExitMBB;
 }
 
+// __builtin_setjmp and __builtin_longjmp (llvm.eh.sjlj.setjmp/longjmp).
+// The buffer holds words: [0] the frame address (A0FrP; stored by the front
+// end), [1] the address to resume at (stored here), [2] the stack pointer
+// (stored by the front end).  A function that calls setjmp always has a
+// frame pointer (see MetagFrameLowering::hasFPImpl), so its frame is
+// addressed from A0FrP and the resume block needs nothing else.
+//
+//   thisMBB:    buf[1] = restoreMBB
+//               SJLJ_SETUP restoreMBB  (clobbers every register)
+//   mainMBB:    v0 = 0                 (falls through)
+//   sinkMBB:    v = phi(v0, v1)
+//   restoreMBB: v1 = 1; B sinkMBB      (reached by longjmp)
+static MachineBasicBlock *emitSjLjSetJmp(MachineInstr &MI,
+                                         MachineBasicBlock *MBB) {
+  MachineFunction *MF = MBB->getParent();
+  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
+  const TargetRegisterInfo &TRI = *MF->getSubtarget().getRegisterInfo();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  const TargetRegisterClass *RC = &Metag::DRRegClass;
+
+  const BasicBlock *LLVMBB = MBB->getBasicBlock();
+  MachineFunction::iterator It = ++MBB->getIterator();
+  MachineBasicBlock *MainMBB = MF->CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *SinkMBB = MF->CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *RestoreMBB = MF->CreateMachineBasicBlock(LLVMBB);
+  MF->insert(It, MainMBB);
+  MF->insert(It, SinkMBB);
+  MF->push_back(RestoreMBB);
+  RestoreMBB->setMachineBlockAddressTaken();
+
+  SinkMBB->splice(SinkMBB->begin(), MBB,
+                  std::next(MachineBasicBlock::iterator(MI)), MBB->end());
+  SinkMBB->transferSuccessorsAndUpdatePHIs(MBB);
+
+  Register Dst = MI.getOperand(0).getReg();
+  Register Buf = MI.getOperand(1).getReg();
+  Register Hi = MRI.createVirtualRegister(RC);
+  Register Label = MRI.createVirtualRegister(RC);
+  Register MainDst = MRI.createVirtualRegister(RC);
+  Register RestoreDst = MRI.createVirtualRegister(RC);
+
+  BuildMI(*MBB, MI, DL, TII.get(Metag::MOVThi), Hi).addMBB(RestoreMBB);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::ADDlo), Label)
+      .addReg(Hi)
+      .addMBB(RestoreMBB);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::SETD))
+      .addReg(Label)
+      .addReg(Buf)
+      .addImm(4);
+  // Nothing survives a longjmp in a register: values live across this point
+  // go to the frame, and the function saves every callee-saved register.
+  BuildMI(*MBB, MI, DL, TII.get(Metag::SJLJ_SETUP))
+      .addMBB(RestoreMBB)
+      .addRegMask(TRI.getNoPreservedMask());
+  MBB->addSuccessor(MainMBB);
+  MBB->addSuccessor(RestoreMBB);
+
+  BuildMI(MainMBB, DL, TII.get(Metag::MOVri), MainDst).addImm(0);
+  MainMBB->addSuccessor(SinkMBB);
+
+  BuildMI(RestoreMBB, DL, TII.get(Metag::MOVri), RestoreDst).addImm(1);
+  BuildMI(RestoreMBB, DL, TII.get(Metag::B)).addMBB(SinkMBB);
+  RestoreMBB->addSuccessor(SinkMBB);
+
+  BuildMI(*SinkMBB, SinkMBB->begin(), DL, TII.get(Metag::PHI), Dst)
+      .addReg(MainDst)
+      .addMBB(MainMBB)
+      .addReg(RestoreDst)
+      .addMBB(RestoreMBB);
+
+  MI.eraseFromParent();
+  return SinkMBB;
+}
+
+// Reloads the frame pointer, the stack pointer and the resume address from
+// the buffer and jumps.  All three words are read before A0FrP or A0StP
+// changes.
+static MachineBasicBlock *emitSjLjLongJmp(MachineInstr &MI,
+                                          MachineBasicBlock *MBB) {
+  MachineFunction *MF = MBB->getParent();
+  const TargetInstrInfo &TII = *MF->getSubtarget().getInstrInfo();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  const TargetRegisterClass *RC = &Metag::DRRegClass;
+
+  Register Buf = MI.getOperand(0).getReg();
+  Register FP = MRI.createVirtualRegister(RC);
+  Register Target = MRI.createVirtualRegister(RC);
+  Register SP = MRI.createVirtualRegister(RC);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::GETD), FP).addReg(Buf).addImm(0);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::GETD), Target).addReg(Buf).addImm(4);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::GETD), SP).addReg(Buf).addImm(8);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::MOVrr), Metag::A0FrP).addReg(FP);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::MOVrr), Metag::A0StP).addReg(SP);
+  BuildMI(*MBB, MI, DL, TII.get(Metag::BRIND)).addReg(Target);
+  MI.eraseFromParent();
+  return MBB;
+}
+
 MachineBasicBlock *
 MetagTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *BB) const {
   if (MI.getOpcode() == Metag::COPYW)
     return emitCopyWords(MI, BB);
+  if (MI.getOpcode() == Metag::SJLJ_SETJMP)
+    return emitSjLjSetJmp(MI, BB);
+  if (MI.getOpcode() == Metag::SJLJ_LONGJMP)
+    return emitSjLjLongJmp(MI, BB);
   assert(MI.getOpcode() == Metag::SELECT && "unexpected custom inserter");
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();

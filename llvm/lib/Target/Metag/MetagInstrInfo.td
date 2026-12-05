@@ -68,6 +68,13 @@ def SDT_MetagCopyWords : SDTypeProfile<0, 3, [SDTCisVT<0, i32>,
                                               SDTCisVT<2, i32>]>;
 def MetagCopyWords : SDNode<"MetagISD::COPY_WORDS", SDT_MetagCopyWords,
                             [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
+// __builtin_setjmp (result 0, or 1 after a longjmp) and __builtin_longjmp.
+def SDT_MetagSetJmp : SDTypeProfile<1, 1, [SDTCisVT<0, i32>, SDTCisPtrTy<1>]>;
+def SDT_MetagLongJmp : SDTypeProfile<0, 1, [SDTCisPtrTy<0>]>;
+def MetagSjLjSetJmp : SDNode<"ISD::EH_SJLJ_SETJMP", SDT_MetagSetJmp,
+                             [SDNPHasChain, SDNPSideEffect]>;
+def MetagSjLjLongJmp : SDNode<"ISD::EH_SJLJ_LONGJMP", SDT_MetagLongJmp,
+                              [SDNPHasChain, SDNPSideEffect]>;
 
 //===----------------------------------------------------------------------===//
 // Operands and immediates
@@ -527,6 +534,19 @@ def BRRPTZ : MInst<(outs), (ins brtarget:$dst), "BR\t1f\n\tB\t$dst\n1:",
   let Size = 8;
 }
 }
+
+// __builtin_setjmp and __builtin_longjmp: see emitSjLjSetJmp and
+// emitSjLjLongJmp.  SJLJ_SETUP ends the block that calls setjmp; it makes
+// the resume block a successor, clobbers every register and emits nothing.
+let hasSideEffects = 1, usesCustomInserter = 1 in {
+def SJLJ_SETJMP : MPseudo<(outs DR:$dst), (ins DR:$buf),
+                          [(set DR:$dst, (MetagSjLjSetJmp DR:$buf))]>;
+let isTerminator = 1, isBarrier = 1 in
+def SJLJ_LONGJMP : MPseudo<(outs), (ins DR:$buf),
+                           [(MetagSjLjLongJmp DR:$buf)]>;
+}
+let isTerminator = 1, hasSideEffects = 1, Size = 0 in
+def SJLJ_SETUP : MPseudo<(outs), (ins brtarget:$dst), []>;
 
 // Becomes a loop: see EmitInstrWithCustomInserter.
 let usesCustomInserter = 1, Defs = [CC], mayLoad = 1, mayStore = 1 in
