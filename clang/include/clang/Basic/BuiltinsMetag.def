@@ -1,0 +1,21 @@
+//===--- BuiltinsMetag.def - Metag Builtin function database ----*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// The builtins of the reference compiler (GCC 4.2.4 for META) that code
+// written for it uses.  Users of this file must define the BUILTIN macro.
+//
+//===----------------------------------------------------------------------===//
+
+// The format of this database matches clang/Basic/Builtins.def.
+
+// void __builtin_dcache_flush(void *): flushes the data-cache line that holds
+// the address, with the DCACHE instruction (DCACHE [Rx], Ry, Ry holding 0, as
+// the reference compiler emits it).
+BUILTIN(__builtin_dcache_flush, "vv*", "n")
+
+#undef BUILTIN

@@ -455,6 +455,16 @@ namespace clang {
     };
   }
 
+  /// Metag builtins
+  namespace Metag {
+    enum {
+        LastTIBuiltin = clang::Builtin::FirstTSBuiltin-1,
+#define BUILTIN(ID, TYPE, ATTRS) BI##ID,
+#include "clang/Basic/BuiltinsMetag.def"
+        LastTSBuiltin
+    };
+  }
+
   /// SystemZ builtins
   namespace SystemZ {
   enum {
@@ -496,7 +506,8 @@ namespace clang {
        PPC::LastTSBuiltin, NVPTX::LastTSBuiltin, AMDGPU::LastTSBuiltin,
        X86::LastTSBuiltin, VE::LastTSBuiltin, RISCV::LastTSBuiltin,
        Hexagon::LastTSBuiltin, Mips::LastTSBuiltin, XCore::LastTSBuiltin,
-       SystemZ::LastTSBuiltin, WebAssembly::LastTSBuiltin, AVR::LastTSBuiltin});
+       Metag::LastTSBuiltin, SystemZ::LastTSBuiltin,
+       WebAssembly::LastTSBuiltin, AVR::LastTSBuiltin});
 
 } // end namespace clang.
 

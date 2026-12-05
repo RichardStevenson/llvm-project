@@ -7,10 +7,31 @@
 //===----------------------------------------------------------------------===//
 
 #include "Metag.h"
+#include "clang/Basic/Builtins.h"
 #include "clang/Basic/MacroBuilder.h"
+#include "clang/Basic/TargetBuiltins.h"
 
 using namespace clang;
 using namespace clang::targets;
+
+static constexpr int NumBuiltins =
+    Metag::LastTSBuiltin - Builtin::FirstTSBuiltin;
+
+static constexpr llvm::StringTable BuiltinStrings =
+    CLANG_BUILTIN_STR_TABLE_START
+#define BUILTIN CLANG_BUILTIN_STR_TABLE
+#include "clang/Basic/BuiltinsMetag.def"
+    ;
+
+static constexpr auto BuiltinInfos = Builtin::MakeInfos<NumBuiltins>({
+#define BUILTIN CLANG_BUILTIN_ENTRY
+#include "clang/Basic/BuiltinsMetag.def"
+});
+
+llvm::SmallVector<Builtin::InfosShard>
+MetagTargetInfo::getTargetBuiltins() const {
+  return {{&BuiltinStrings, BuiltinInfos}};
+}
 
 const char *const MetagTargetInfo::GCCRegNames[] = {
     "D0Re0", "D0Ar6", "D0Ar4", "D0Ar2", "D0FrT", "D0.5",  "D0.6",  "D0.7",

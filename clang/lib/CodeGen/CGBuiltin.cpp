@@ -27,6 +27,7 @@
 #include "clang/AST/OSLog.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/DiagnosticFrontend.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/IR/InlineAsm.h"
@@ -69,6 +70,29 @@ static bool shouldEmitBuiltinAsIR(unsigned BuiltinID,
     }
   }
   return false;
+}
+
+// The builtins of the reference compiler for META (GCC 4.2.4).
+static Value *EmitMetagBuiltinExpr(CodeGenFunction &CGF, unsigned BuiltinID,
+                                   const CallExpr *E) {
+  switch (BuiltinID) {
+  case Metag::BI__builtin_dcache_flush: {
+    // DCACHE [address], register holding 0: the instruction and operand form
+    // the reference compiler emits.  The asm is volatile and clobbers memory,
+    // so loads of the flushed line are not moved across it.
+    Value *Addr = CGF.EmitScalarExpr(E->getArg(0));
+    llvm::FunctionType *FTy = llvm::FunctionType::get(
+        CGF.VoidTy, {Addr->getType(), CGF.Int32Ty}, /*isVarArg=*/false);
+    llvm::InlineAsm *IA = llvm::InlineAsm::get(
+        FTy, "DCACHE [$0], $1", "r,r,~{memory}", /*hasSideEffects=*/true);
+    llvm::CallInst *CI =
+        CGF.Builder.CreateCall(IA, {Addr, CGF.Builder.getInt32(0)});
+    CI->setDoesNotThrow();
+    return CI;
+  }
+  default:
+    return nullptr;
+  }
 }
 
 static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
@@ -135,6 +159,8 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
     return CGF->EmitSPIRVBuiltinExpr(BuiltinID, E);
   case llvm::Triple::avr:
     return CGF->EmitAVRBuiltinExpr(BuiltinID, E);
+  case llvm::Triple::metag:
+    return EmitMetagBuiltinExpr(*CGF, BuiltinID, E);
   default:
     return nullptr;
   }
