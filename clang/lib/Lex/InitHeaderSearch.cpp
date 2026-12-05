@@ -254,6 +254,10 @@ bool InitHeaderSearch::ShouldAddDefaultIncludePaths(
   if (triple.getArch() == llvm::Triple::hexagon)
     return false;
 
+  // On metag too: the directories of the build machine say nothing about it.
+  if (triple.getArch() == llvm::Triple::metag)
+    return false;
+
   return true; // Everything else uses AddDefaultIncludePaths().
 }
 

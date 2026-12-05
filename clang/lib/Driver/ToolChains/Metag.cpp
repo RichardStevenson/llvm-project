@@ -12,7 +12,9 @@
 #include "clang/Driver/Driver.h"
 #include "clang/Driver/InputInfo.h"
 #include "clang/Options/Options.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Option/ArgList.h"
+#include "llvm/Support/Path.h"
 
 using namespace clang::driver;
 using namespace clang::driver::toolchains;
@@ -82,6 +84,36 @@ MetagToolChain::MetagToolChain(const Driver &D, const llvm::Triple &Triple,
   // The assembler and linker are looked for in -B directories, beside the
   // compiler and on PATH.
   getProgramPaths().push_back(getDriver().Dir);
+}
+
+// The compiler's own headers, then <sysroot>/include when a sysroot is given.
+// The directories of the machine the compiler runs on are never searched.
+void MetagToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
+                                               ArgStringList &CC1Args) const {
+  if (DriverArgs.hasArg(options::OPT_nostdinc))
+    return;
+  if (!DriverArgs.hasArg(options::OPT_nobuiltininc)) {
+    SmallString<128> Dir(getDriver().ResourceDir);
+    llvm::sys::path::append(Dir, "include");
+    addSystemInclude(DriverArgs, CC1Args, Dir.str());
+  }
+  if (DriverArgs.hasArg(options::OPT_nostdlibinc) || getDriver().SysRoot.empty())
+    return;
+  SmallString<128> Dir(getDriver().SysRoot);
+  llvm::sys::path::append(Dir, "include");
+  addSystemInclude(DriverArgs, CC1Args, Dir.str());
+}
+
+// A C++ library, when there is one, is at <sysroot>/include/c++/v1.
+void MetagToolChain::AddClangCXXStdlibIncludeArgs(
+    const ArgList &DriverArgs, ArgStringList &CC1Args) const {
+  if (DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
+                        options::OPT_nostdincxx) ||
+      getDriver().SysRoot.empty())
+    return;
+  SmallString<128> Dir(getDriver().SysRoot);
+  llvm::sys::path::append(Dir, "include", "c++", "v1");
+  addSystemInclude(DriverArgs, CC1Args, Dir.str());
 }
 
 Tool *MetagToolChain::buildAssembler() const {

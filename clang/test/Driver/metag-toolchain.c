@@ -23,6 +23,21 @@
 // CXXON-NOT: "-fno-rtti"
 // CXXON: "-fcxx-exceptions"
 
+// Headers come from the compiler itself and, when one is given, from the
+// sysroot; the build machine's own directories are never searched.
+// RUN: %clang --target=metag -### -c %s 2>&1 | FileCheck --check-prefix=INC %s
+// INC: "-internal-isystem" "{{[^"]*}}{{/|\\}}include"
+// INC-NOT: "-internal-isystem"
+// INC-NOT: "/usr/include"
+
+// RUN: %clang --target=metag --sysroot=/sys/root -### -c -x c++ %s 2>&1 | FileCheck --check-prefix=SYSROOT %s
+// SYSROOT: "-internal-isystem" "/sys/root{{/|\\}}include{{/|\\}}c++{{/|\\}}v1"
+// SYSROOT-SAME: "-internal-isystem" "{{[^"]*}}{{/|\\}}include"
+// SYSROOT-SAME: "-internal-isystem" "/sys/root{{/|\\}}include"
+
+// RUN: %clang --target=metag --sysroot=/sys/root -nostdinc -### -c %s 2>&1 | FileCheck --check-prefix=NOINC %s
+// NOINC-NOT: "-internal-isystem"
+
 // Nothing is linked that the command line does not name.
 // RUN: %clang --target=metag -### %s -o prog.elf -L/lib/dir -T x.ld -Wl,-Map,x.map -e _start -lfoo 2>&1 | FileCheck --check-prefix=LINK %s
 // LINK: metag-linux-ld" "-o" "prog.elf" "-L/lib/dir" "-T" "x.ld" "{{[^"]*}}.o" "-Map" "x.map" "-e" "_start" "-lfoo"{{$}}
