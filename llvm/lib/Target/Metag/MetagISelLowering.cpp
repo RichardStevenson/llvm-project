@@ -127,7 +127,7 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
   case ISD::SELECT_CC:
     return lowerSELECT_CC(Op, DAG);
   case ISD::VASTART:
-    report_fatal_error("Metag: variadic functions are not supported");
+    return lowerVASTART(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     report_fatal_error("Metag: variable-sized stack objects are not supported");
   default:
@@ -287,6 +287,14 @@ static const MCPhysReg ArgRegs[] = {Metag::D1Ar1, Metag::D0Ar2, Metag::D1Ar3,
 static const unsigned NumArgRegs = std::size(ArgRegs);
 static const MCPhysReg RetRegs[] = {Metag::D0Re0, Metag::D1Re0};
 
+// Where a slot lives in memory, as an offset from A0StP at the call: the
+// seventh slot is the word just below it, and the slots go on downwards.
+// The six register slots continue the same run upwards, which is where a
+// variadic function stores them.
+static int64_t slotOffset(unsigned Slot) {
+  return -4 * ((int64_t)Slot - (int64_t)NumArgRegs + 1);
+}
+
 static ArgLoc slotLoc(unsigned Slot) {
   ArgLoc L;
   if (Slot < NumArgRegs) {
@@ -294,33 +302,47 @@ static ArgLoc slotLoc(unsigned Slot) {
     L.Offset = 0;
   } else {
     L.Reg = MCRegister();
-    L.Offset = -4 * (int64_t)(Slot - NumArgRegs + 1);
+    L.Offset = slotOffset(Slot);
   }
   return L;
 }
 
 // Assign a slot to every piece of every argument and return the number of
-// slots used.  A value split into several pieces (a 64-bit integer arrives
-// as low word then high word) takes consecutive slots in reverse order, so
-// that its words end up in memory order when the slots are on the stack;
-// one that needs 8-byte alignment starts at an even slot.
+// slots used.  The pieces of one source-level value (a 64-bit integer split
+// into low and high words, or an aggregate passed as an array of words)
+// arrive in memory order.  A value of one piece takes the next slot.  A
+// larger one takes consecutive slots in reverse order and ends on an even
+// slot, so that where the slots are on the stack its words lie in memory
+// order on an 8-byte boundary.
 template <typename ArgT>
 static unsigned assignArgSlots(const SmallVectorImpl<ArgT> &Args,
                                SmallVectorImpl<ArgLoc> &Locs) {
   unsigned Slot = 0;
   for (unsigned I = 0, E = Args.size(); I != E;) {
     unsigned N = 1;
-    if (Args[I].Flags.isSplit())
+    if (Args[I].Flags.isInConsecutiveRegs()) {
+      while (I + N < E && !Args[I + N - 1].Flags.isInConsecutiveRegsLast())
+        ++N;
+    } else if (Args[I].Flags.isSplit()) {
       while (I + N < E && !Args[I + N - 1].Flags.isSplitEnd())
         ++N;
-    if (N > 1 && Args[I].Flags.getNonZeroOrigAlign() >= Align(8))
-      Slot = alignTo(Slot, 2);
+    }
+    if (N > 1)
+      Slot = alignTo(Slot + N, 2) - N;
     for (unsigned P = 0; P != N; ++P)
       Locs.push_back(slotLoc(Slot + N - 1 - P));
     Slot += N;
     I += N;
   }
   return Slot;
+}
+
+// An aggregate passed in the argument slots arrives as an array of words:
+// keep its words together so that assignArgSlots sees them as one value.
+bool MetagTargetLowering::functionArgumentNeedsConsecutiveRegisters(
+    Type *Ty, CallingConv::ID CallConv, bool IsVarArg,
+    const DataLayout &DL) const {
+  return Ty->isArrayTy();
 }
 
 SDValue MetagTargetLowering::LowerFormalArguments(
@@ -331,11 +353,8 @@ SDValue MetagTargetLowering::LowerFormalArguments(
   MachineFrameInfo &MFI = MF.getFrameInfo();
   auto *FuncInfo = MF.getInfo<MetagMachineFunctionInfo>();
 
-  if (IsVarArg)
-    report_fatal_error("Metag: variadic functions are not supported");
-
   SmallVector<ArgLoc, 16> Locs;
-  assignArgSlots(Ins, Locs);
+  unsigned Slots = assignArgSlots(Ins, Locs);
 
   for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
     SDValue Val;
@@ -372,7 +391,46 @@ SDValue MetagTargetLowering::LowerFormalArguments(
     InVals.push_back(Val);
   }
 
+  // A variadic function stores the unnamed register slots directly above
+  // the incoming stack slots.  Every slot is then one word in a single
+  // descending run, which is what va_arg walks.
+  if (IsVarArg) {
+    SmallVector<SDValue, 8> Stores;
+    int FirstFI = 0;
+    for (unsigned Slot = Slots; Slot < NumArgRegs; ++Slot) {
+      int FI = MFI.CreateFixedObject(4, slotOffset(Slot), false);
+      if (Slot == Slots)
+        FirstFI = FI;
+      Register VReg = MF.addLiveIn(ArgRegs[Slot], &Metag::GPRRegClass);
+      SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+      Stores.push_back(
+          DAG.getStore(Val.getValue(1), DL, Val, DAG.getFrameIndex(FI, MVT::i32),
+                       MachinePointerInfo::getFixedStack(MF, FI)));
+    }
+    if (Slots >= NumArgRegs)
+      FirstFI = MFI.CreateFixedObject(4, slotOffset(Slots), false);
+    FuncInfo->setVarArgsFrameIndex(FirstFI);
+    if (!Stores.empty()) {
+      Stores.push_back(Chain);
+      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+    }
+  }
+
   return Chain;
+}
+
+// va_list is one pointer.  It starts one word above the first unnamed slot;
+// va_arg steps it down past each argument before reading.
+SDValue MetagTargetLowering::lowerVASTART(SDValue Op, SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  auto *FuncInfo = MF.getInfo<MetagMachineFunctionInfo>();
+  SDLoc DL(Op);
+  SDValue FI = DAG.getFrameIndex(FuncInfo->getVarArgsFrameIndex(), MVT::i32);
+  SDValue Ptr = DAG.getNode(ISD::ADD, DL, MVT::i32, FI,
+                            DAG.getConstant(4, DL, MVT::i32));
+  const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
+  return DAG.getStore(Op.getOperand(0), DL, Ptr, Op.getOperand(1),
+                      MachinePointerInfo(SV));
 }
 
 SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
@@ -394,9 +452,9 @@ SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   unsigned NumBytes =
       Slots > NumArgRegs ? alignTo((Slots - NumArgRegs) * 4, 8) : 0;
 
-  // An aggregate passed by value is copied into the caller's frame and its
-  // address is passed.  (GCC passes small aggregates in the slots
-  // themselves; see METAG-STATUS.md.)
+  // An aggregate that reaches here as byval (Clang passes plain aggregates
+  // as words in the slots instead) is copied into the caller's frame and
+  // its address is passed.
   SmallVector<SDValue, 4> ByValCopies;
   for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
     ISD::ArgFlagsTy Flags = Outs[I].Flags;

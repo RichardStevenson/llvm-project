@@ -20,6 +20,10 @@ class MetagMachineFunctionInfo : public MachineFunctionInfo {
   /// function hands back in D0Re0.
   Register SRetReturnReg;
 
+  /// In a variadic function: the fixed object at the first unnamed argument
+  /// slot.  va_start points one word above it.
+  int VarArgsFrameIndex = 0;
+
 public:
   MetagMachineFunctionInfo() = default;
   MetagMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI) {
@@ -32,6 +36,9 @@ public:
 
   Register getSRetReturnReg() const { return SRetReturnReg; }
   void setSRetReturnReg(Register Reg) { SRetReturnReg = Reg; }
+
+  int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
+  void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
 };
 
 } // namespace llvm
