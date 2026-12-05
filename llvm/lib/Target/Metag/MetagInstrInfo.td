@@ -491,9 +491,18 @@ def BRIND : MInst<(outs), (ins DR:$r), "MOV\tPC, $r", [(brind DR:$r)]>;
 // the current one; BR branches and counts it down while it is not zero, and
 // falls through when it is zero.  BRRPTZ is the reverse (branch when the
 // loop is done), written as BR around an unconditional branch.
-let hasSideEffects = 1, Defs = [TXRPT] in
+let hasSideEffects = 1, Defs = [TXRPT] in {
 def SETRPT : MInst<(outs), (ins DR:$n), "MOV\tTXRPT, $n",
                    [(MetagSetRpt DR:$n)]>;
+// The count is usually computed by a subtraction or an addition: those
+// write TXRPT themselves.
+let AddedComplexity = 2 in {
+def SETRPTsub : MInst<(outs), (ins DR:$n, i32imm:$imm), "SUB\tTXRPT, $n, #$imm",
+                      [(MetagSetRpt (add DR:$n, imm8neg:$imm))]>;
+def SETRPTadd : MInst<(outs), (ins DR:$a, DR:$b), "ADD\tTXRPT, $a, $b",
+                      [(MetagSetRpt (add DR:$a, DR:$b))]>;
+}
+}
 
 let isBranch = 1, isTerminator = 1, Uses = [TXRPT], Defs = [TXRPT] in {
 def BRRPT : MInst<(outs), (ins brtarget:$dst), "BR\t$dst",

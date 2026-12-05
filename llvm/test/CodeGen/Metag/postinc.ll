@@ -11,8 +11,7 @@
 ; CHECK-LABEL: _copyw:
 ; CHECK:       CMP{{[[:space:]]+}}D1Ar3, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB0_3
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar3, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D1Ar3, #1
 ; CHECK-NEXT: .LBB0_2:
 ; CHECK:       GETD{{[[:space:]]+}}D0Re0, [D0Ar2+#4++]
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#4++], D0Re0
@@ -44,8 +43,7 @@ end:
 ; CHECK-LABEL: _narrow:
 ; CHECK:       CMP{{[[:space:]]+}}D1Ar3, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB1_1
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar3, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D1Ar3, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT: .LBB1_3:
 ; CHECK:       GETW{{[[:space:]]+}}D0Ar4, [D0Ar2+#-2++]
@@ -87,8 +85,7 @@ end:
 ; CHECK-LABEL: _far:
 ; CHECK:       CMP{{[[:space:]]+}}D0Ar2, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB2_1
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar2, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D0Ar2, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT: .LBB2_3:
 ; CHECK:       GETD{{[[:space:]]+}}D1Re0, [D1Ar1]

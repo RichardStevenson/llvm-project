@@ -155,8 +155,7 @@ end:
 ; CHECK-LABEL: _clamp:
 ; CHECK:       CMP{{[[:space:]]+}}D0Ar2, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB4_1
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D0Ar2, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D0Ar2, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #32767
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #-32768

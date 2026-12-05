@@ -14,8 +14,7 @@
 ; CHECK-LABEL: _mul32:
 ; CHECK:       CMP{{[[:space:]]+}}D1Ar1, #0
 ; CHECK-NEXT:  BEQ{{[[:space:]]+}}.LBB0_1
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar1, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
 ; CHECK-NEXT:  MOVT{{[[:space:]]+}}D1Re0, #40503
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #31153

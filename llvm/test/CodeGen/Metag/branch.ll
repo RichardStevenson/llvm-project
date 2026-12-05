@@ -43,8 +43,7 @@ define i32 @iszero(i32 %a) {
   ret i32 %r
 }
 ; CHECK-LABEL: _count:
-; CHECK:       SUB{{[[:space:]]+}}D0Re0, D1Ar1, #1
-; CHECK-NEXT:  MOV{{[[:space:]]+}}TXRPT, D0Re0
+; CHECK:       SUB{{[[:space:]]+}}TXRPT, D1Ar1, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #0
 ; CHECK-NEXT: .LBB3_1:
