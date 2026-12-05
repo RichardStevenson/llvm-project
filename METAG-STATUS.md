@@ -328,6 +328,19 @@ to 539,044 bytes. Clang's bytes, and the ratio to gcc's:
 | `-Os` | 644,128 (1.19) | 627,592 (1.16) | | 594,616 (1.10) |
 | `-Oz` | 596,420 (1.11) | 578,572 (1.07) | 570,720 (1.06) | **547,048 (1.01)** |
 
+**Both data units (tag `d1-regs`, measured after the table above).** Values
+are now allocated in D0 and D1 (register class `DR`, fifteen registers);
+only the forms whose operands must share a unit keep D0 (a shift by a
+register, `XSDB`/`XSDW`), and the unit rules are checked by the verifier
+and before each instruction is printed. Over the same 138 files `.text` at
+`-Oz` is 512,940 bytes (0.95 of gcc) and at `-Os` 559,568 (1.04); `SETD`
+11,925 → 9,340 and `GETD` 13,730 → 9,990 at `-Oz` (gcc 8,493 and 10,596).
+Kernel instructions against gcc `-O2` (25,924,000): 1.12 at `-O1` and
+`-O2`, 1.11 at `-Os` (were 1.14, 1.14, 1.13); the gate's counts are
+unchanged (ladder 28/28, corpus 853/859/859/859, ieee 37/39/39/39,
+self-check 24/24, text tests 18/18). Execution of mixed-unit forms is
+proven only through these emulator runs, not on the core.
+
 Two findings.
 
 **The level matters more than the backend did.** Most of the 1.60 measured
