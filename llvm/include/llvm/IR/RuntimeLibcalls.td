@@ -3407,6 +3407,15 @@ def WasmSystemLibrary
            __stack_chk_fail, __stack_chk_guard)>;
 
 //===----------------------------------------------------------------------===//
+// Metag Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isMetag : RuntimeLibcallPredicate<"TT.getArch() == Triple::metag">;
+
+def MetagSystemLibrary
+    : SystemRuntimeLibrary<isMetag, (add DefaultRuntimeLibcallImpls)>;
+
+//===----------------------------------------------------------------------===//
 // Legacy Default Runtime Libcalls
 //===----------------------------------------------------------------------===//
 

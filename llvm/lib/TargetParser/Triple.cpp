@@ -162,6 +162,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "x86_64";
   case xcore:
     return "xcore";
+  case metag:
+    return "metag";
   case xtensa:
     return "xtensa";
   }
@@ -363,6 +365,8 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
 
   case xcore:
     return "xcore";
+  case metag:
+    return "metag";
 
   // NVPTX intrinsics are namespaced under nvvm.
   case nvptx:
@@ -545,6 +549,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("i386", x86)
       .Case("x86-64", x86_64)
       .Case("xcore", xcore)
+      .Case("metag", metag)
       .Case("nvptx", nvptx)
       .Case("nvptx64", nvptx64)
       .Case("amdil", amdil)
@@ -693,6 +698,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Case("tcele", Triple::tcele)
           .Case("tcele64", Triple::tcele64)
           .Case("xcore", Triple::xcore)
+          .Case("metag", Triple::metag)
           .Case("nvptx", Triple::nvptx)
           .Case("nvptx64", Triple::nvptx64)
           .Case("amdil", Triple::amdil)
@@ -1050,6 +1056,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::thumbeb:
   case Triple::ve:
   case Triple::xcore:
+  case Triple::metag:
   case Triple::xtensa:
     return Triple::ELF;
 
@@ -1816,6 +1823,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::wasm32:
   case llvm::Triple::x86:
   case llvm::Triple::xcore:
+  case llvm::Triple::metag:
   case llvm::Triple::xtensa:
     return 32;
 
@@ -1927,6 +1935,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::wasm32:
   case Triple::x86:
   case Triple::xcore:
+  case Triple::metag:
   case Triple::xtensa:
     // Already 32-bit.
     break;
@@ -2011,6 +2020,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::sparcel:
   case Triple::tce:
   case Triple::xcore:
+  case Triple::metag:
   case Triple::xtensa:
     T.setArch(UnknownArch);
     break;
@@ -2149,6 +2159,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::x86:
   case Triple::x86_64:
   case Triple::xcore:
+  case Triple::metag:
   case Triple::ve:
   case Triple::csky:
   case Triple::xtensa:
@@ -2297,6 +2308,7 @@ bool Triple::isLittleEndian() const {
   case Triple::x86:
   case Triple::x86_64:
   case Triple::xcore:
+  case Triple::metag:
   case Triple::xtensa:
     return true;
   default:
