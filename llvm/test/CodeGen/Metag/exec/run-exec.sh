@@ -12,6 +12,8 @@
 # tool, address and command-line detail is an argument.
 #
 # usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3 | 4 | 5
+#        or slots: where each argument word goes, for the signatures in
+#        slots/slots.py, checked against the slot rule for both compilers
 #        or extra: the pairs in extra/, further checks outside the ladder
 #        or gaps: the pairs in gaps/, known failures (reported, not counted)
 #        or pair=NAME,DRIVER.c,TEST.c: any driver (built by the reference
@@ -247,6 +249,17 @@ rung5() {
   compare rung5-ref rung5-tst "rung 5 (variadic functions and va_list, both ways)"
 }
 
+rung_slots() {
+  need clang clang
+  python3 "$here/slots/slots.py" gen "$work/slots_calls.c" &&
+    pair slots "$here/slots/slots_main.c" "$work/slots_calls.c" ||
+    { say "FAIL slots"; fail=1; return; }
+  local r t
+  r=$(python3 "$here/slots/slots.py" check "$work/slots-ref.out") || { say "FAIL slots (reference): $r"; fail=1; return; }
+  t=$(python3 "$here/slots/slots.py" check "$work/slots-tst.out") || { say "FAIL slots (under test): $t"; fail=1; return; }
+  say "PASS slots: reference $r; under test $t"
+}
+
 rung_kernels() {
   need clang clang; need kernels kernels
   pair kern "$here/bench_main.c" "$kernels" || { say "FAIL kernels"; fail=1; return; }
@@ -314,6 +327,7 @@ for r in $rungs; do
     3) rung3 ;;
     4) rung4 ;;
     5) rung5 ;;
+    slots) rung_slots ;;
     extra) each_pair extra ;;
     gaps) keep=$fail; each_pair gaps; fail=$keep ;;
     pair=*)
