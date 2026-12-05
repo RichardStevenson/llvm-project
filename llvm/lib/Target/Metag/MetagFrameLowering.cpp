@@ -204,7 +204,7 @@ static void popPairs(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
   // Point the scratch register at the pairs, load them all, and only then
   // lower the stack pointer: they stay below it until they have been read.
   if (StackSize <= 255) {
-    BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0_2)
+    BuildMI(MBB, I, DL, TII.get(Metag::SUBsp), Metag::A0_2)
         .addReg(Metag::A0StP)
         .addImm(StackSize)
         .setMIFlag(Flag);
@@ -285,7 +285,7 @@ void MetagFrameLowering::emitPrologue(MachineFunction &MF,
   if (StackSize == 0)
     return;
   if (StackSize > 65535)
-    report_fatal_error("Metag: stack frame is larger than 64K");
+    reportFatalUsageError("Metag: stack frame is larger than 64K");
 
   MachineBasicBlock::iterator I = MBB.begin();
   DebugLoc DL;
