@@ -8,9 +8,10 @@
 //
 // The META core keeps its general registers in separate units: two data
 // units (D0, D1) and two address units (A0, A1).  An arithmetic instruction
-// takes its operands from one unit, so this backend keeps every general
-// value in D0.  D1 registers appear only where the calling convention puts
-// a value in one, and are reached with a cross-unit MOV.
+// takes its operands from either data unit in most forms; a few forms
+// (shifts by a register, sign extension, conditional forms with a
+// constant, the 64-bit pairs) need their operands in one unit.  Values live
+// in either data unit (class DR); the restricted forms use GPR, the D0 unit.
 //
 //===----------------------------------------------------------------------===//
 
@@ -53,14 +54,23 @@ def PC : MetagReg<64, "PC">;
 // Condition flags, as one register for liveness.
 def CC : MetagReg<65, "CC">;
 
-// Every general value lives in a register of this class.
+// The D0 unit: operands of the forms that need one unit.
 def GPR : RegisterClass<"Metag", [i32], 32,
                         (add D0Re0, D0Ar2, D0Ar4, D0Ar6, D0FrT,
                              D0_5, D0_6, D0_7)>;
 
-// D1 registers hold a value only on its way to or from a call or return.
+// The D1 unit, without the return address.
 def D1R : RegisterClass<"Metag", [i32], 32,
                         (add D1Re0, D1Ar1, D1Ar3, D1Ar5, D1_5, D1_6, D1_7)>;
+
+// Every general value lives in a register of this class: either data unit.
+// Call-clobbered registers first, each D0 register next to its D1 partner;
+// then the callee-saved ones in pairs, because a pair is saved as one
+// 64-bit word whether one half is used or both.
+def DR : RegisterClass<"Metag", [i32], 32,
+                       (add D0Re0, D1Re0, D0Ar2, D1Ar1, D0Ar4, D1Ar3, D0Ar6,
+                            D1Ar5, D0FrT, D0_5, D1_5, D0_6, D1_6, D0_7,
+                            D1_7)>;
 
 // Any register that MOV, GETx and SETx accept.
 def AllRegs : RegisterClass<"Metag", [i32], 32,

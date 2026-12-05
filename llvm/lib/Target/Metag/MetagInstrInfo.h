@@ -49,6 +49,9 @@ public:
 
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
 
+  bool verifyInstruction(const MachineInstr &MI,
+                         StringRef &ErrInfo) const override;
+
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
   bool analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB,
@@ -62,6 +65,13 @@ public:
                         const DebugLoc &DL,
                         int *BytesAdded = nullptr) const override;
 };
+
+namespace Metag {
+// Why the registers of MI break a unit rule of the instruction set (a shift
+// by a register with its sources in two units, say), or null.  Only
+// physical registers are checked.
+const char *unitError(const MachineInstr &MI);
+} // namespace Metag
 
 } // namespace llvm
 

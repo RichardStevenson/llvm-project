@@ -98,6 +98,72 @@ Register MetagInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
   return Register();
 }
 
+// The unit of a physical register: 0 for D0, 1 for D1, 2 and 3 for the
+// address units, 4 for anything else; -1 for a virtual register.
+static int unitOf(const MachineInstr &MI, unsigned OpNo) {
+  const MachineOperand &MO = MI.getOperand(OpNo);
+  if (!MO.isReg() || !MO.getReg().isPhysical())
+    return -1;
+  const TargetRegisterInfo *TRI =
+      MI.getMF()->getSubtarget().getRegisterInfo();
+  unsigned Enc = TRI->getEncodingValue(MO.getReg());
+  return Enc < 64 ? int(Enc >> 4) : 4;
+}
+
+static bool sameUnit(const MachineInstr &MI, unsigned A, unsigned B) {
+  int UA = unitOf(MI, A), UB = unitOf(MI, B);
+  return UA < 0 || UB < 0 || UA == UB;
+}
+
+const char *llvm::Metag::unitError(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  default:
+    return nullptr;
+  case Metag::LSLrr:
+  case Metag::LSRrr:
+  case Metag::ASRrr:
+  case Metag::LSLrrS:
+  case Metag::LSRrrS:
+  case Metag::ASRrrS:
+    if (!sameUnit(MI, 1, 2))
+      return "a shift by a register needs both sources in one unit";
+    return nullptr;
+  case Metag::XSDB:
+  case Metag::XSDW:
+    if (!sameUnit(MI, 0, 1))
+      return "sign extension needs source and destination in one unit";
+    return nullptr;
+  case Metag::ADDcc:
+  case Metag::SUBcc:
+    if (MI.getOperand(0).getReg() != MI.getOperand(1).getReg())
+      return "a conditional form with a constant needs destination = source";
+    return nullptr;
+  case Metag::PUSH1:
+  case Metag::POP1: {
+    // D0.n with D1.n of the same n.
+    const MachineOperand &A = MI.getOperand(0), &B = MI.getOperand(1);
+    if (!A.getReg().isPhysical() || !B.getReg().isPhysical())
+      return nullptr;
+    const TargetRegisterInfo *TRI =
+        MI.getMF()->getSubtarget().getRegisterInfo();
+    if (TRI->getEncodingValue(B.getReg()) !=
+            TRI->getEncodingValue(A.getReg()) + 16 ||
+        unitOf(MI, 0) != 0)
+      return "a 64-bit pair is D0.n with D1.n of the same n";
+    return nullptr;
+  }
+  }
+}
+
+bool MetagInstrInfo::verifyInstruction(const MachineInstr &MI,
+                                       StringRef &ErrInfo) const {
+  if (const char *Err = Metag::unitError(MI)) {
+    ErrInfo = Err;
+    return false;
+  }
+  return true;
+}
+
 unsigned MetagInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   if (MI.isMetaInstruction())
     return 0;

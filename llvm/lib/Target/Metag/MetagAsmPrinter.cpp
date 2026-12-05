@@ -12,6 +12,7 @@
 
 #include "MCTargetDesc/MetagInstPrinter.h"
 #include "Metag.h"
+#include "MetagInstrInfo.h"
 #include "MetagMCInstLower.h"
 #include "MetagTargetMachine.h"
 #include "TargetInfo/MetagTargetInfo.h"
@@ -47,6 +48,11 @@ public:
 } // end anonymous namespace
 
 void MetagAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  // A unit rule broken here would only show as an assembler error later
+  // (or, for a form the assembler takes, as a wrong result): stop now.
+  if (const char *Err = Metag::unitError(*MI))
+    reportFatalUsageError(Twine("Metag: ") + Err + " in function " +
+                             MF->getName());
   MetagMCInstLower MCInstLowering(OutContext, *this);
   MCInst TmpInst;
   MCInstLowering.lower(MI, TmpInst);

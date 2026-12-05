@@ -1,0 +1,30 @@
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#
+# The unit rules of the restricted forms (MetagInstrInfo::verifyInstruction,
+# also checked at emission): a shift by a register with both sources in one
+# unit, a sign extension within one unit and a 64-bit pair D0.n/D1.n pass
+# the verifier and are printed.  The broken forms (LSL D0Re0, D0Ar2, D1Ar1;
+# XSDB D0Re0, D1Ar1; SETL [A0StP++], D0Ar2, D1Ar3) are rejected, but the
+# verifier then aborts, so they are not kept as tests here.
+#
+# RUN: llc -mtriple=metag -verify-machineinstrs -start-before=metag-asm-printer -o - %s | FileCheck %s
+
+# CHECK-LABEL: _good:
+# CHECK:       LSL{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
+# CHECK-NEXT:  XSDB{{[[:space:]]+}}D0Re0, D0Ar2
+# CHECK-NEXT:  SETL{{[[:space:]]+}}[A0StP++], D0.5, D1.5
+# CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+
+---
+name: good
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $d0ar2, $d0ar4, $d0_5, $d1_5
+    $d0re0 = LSLrr $d0ar2, $d0ar4
+    $d0re0 = XSDB $d0ar2
+    PUSH1 $d0_5, $d1_5, implicit-def $a0stp, implicit $a0stp
+    RET
+...
