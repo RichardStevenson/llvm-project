@@ -14,7 +14,8 @@
 # usage: run-exec.sh [options] RUNG...     RUNG = 0 | 1 | 2 | kernels | 3 | 4 | 5
 #        or slots: where each argument word goes, for the signatures in
 #        slots/slots.py, checked against the slot rule for both compilers
-#        or extra: the pairs in extra/, further checks outside the ladder
+#        or extra: the pairs in extra/ (NAME.ll beside NAME.c is what llc is
+#        given in place of Clang's output for NAME.c), further checks outside the ladder
 #        or gaps: the pairs in gaps/, known failures (reported, not counted)
 #        or pair=NAME,DRIVER.c,TEST.c: any driver (built by the reference
 #        compiler, with main) and test file (built by both), for reproducers
@@ -218,7 +219,13 @@ pair() {
   runtime || return 1
   ref_cc "$work/$n-main.o" "$drv" $refopt || return 1
   ref_cc "$work/$n-ref.o" "$tst" $refopt || return 1
-  tst_cc "$work/$n-tst.o" "$tst" $opt || return 1
+  if [ -z "$self" ] && [ -f "${tst%.c}.ll" ]; then
+    # The same function written as IR, for what Clang never emits.
+    "$llc" -mtriple=metag ${opt/#-O[12s]/-O2} -o "$work/$n-tst.s" "${tst%.c}.ll" &&
+      "$as" -o "$work/$n-tst.o" "$work/$n-tst.s" || return 1
+  else
+    tst_cc "$work/$n-tst.o" "$tst" $opt || return 1
+  fi
   link_image "$n-ref" "$work/$n-main.o" "$work/$n-ref.o" || return 1
   link_image "$n-tst" "$work/$n-main.o" "$work/$n-tst.o" || return 1
   run_image "$n-ref" || { say "reference image did not finish"; return 1; }

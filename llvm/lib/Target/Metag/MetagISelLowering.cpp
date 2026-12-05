@@ -98,11 +98,13 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
       {ISD::ROTL, ISD::ROTR, ISD::BSWAP, ISD::CTLZ, ISD::CTTZ, ISD::CTPOP},
       MVT::i32, Expand);
 
-  // Not supported: variadic function definitions and variable-sized stack
-  // objects.
+  // The argument list runs downwards, so va_arg cannot use the generic
+  // expansion.  Not supported: variable-sized stack objects.
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
-  setOperationAction({ISD::VAARG, ISD::VACOPY, ISD::VAEND}, MVT::Other,
-                     Expand);
+  // (The legaliser looks va_arg up by MVT::Other, the type legaliser by the
+  // type of the value.)
+  setOperationAction(ISD::VAARG, {MVT::Other, MVT::i64}, Custom);
+  setOperationAction({ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
   setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Expand);
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
 
@@ -128,11 +130,26 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
     return lowerSELECT_CC(Op, DAG);
   case ISD::VASTART:
     return lowerVASTART(Op, DAG);
+  case ISD::VAARG: {
+    SDValue Chain;
+    SDValue Val = lowerVAARG(Op.getNode(), Chain, DAG);
+    return DAG.getMergeValues({Val, Chain}, SDLoc(Op));
+  }
   case ISD::DYNAMIC_STACKALLOC:
     report_fatal_error("Metag: variable-sized stack objects are not supported");
   default:
     llvm_unreachable("unexpected operation to lower");
   }
+}
+
+void MetagTargetLowering::ReplaceNodeResults(SDNode *N,
+                                             SmallVectorImpl<SDValue> &Results,
+                                             SelectionDAG &DAG) const {
+  if (N->getOpcode() != ISD::VAARG)
+    return;
+  SDValue Chain;
+  Results.push_back(lowerVAARG(N, Chain, DAG));
+  Results.push_back(Chain);
 }
 
 SDValue MetagTargetLowering::lowerAddress(SDValue Op, SelectionDAG &DAG) const {
@@ -431,6 +448,41 @@ SDValue MetagTargetLowering::lowerVASTART(SDValue Op, SelectionDAG &DAG) const {
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
   return DAG.getStore(Op.getOperand(0), DL, Ptr, Op.getOperand(1),
                       MachinePointerInfo(SV));
+}
+
+// va_arg as an instruction (Clang expands it itself, see MetagABIInfo).  A
+// value of one word is at the list pointer less four; a larger one is at the
+// pointer less its size, rounded down to a multiple of eight, with the low
+// word first.  The pointer is left at the value.
+SDValue MetagTargetLowering::lowerVAARG(SDNode *N, SDValue &Chain,
+                                        SelectionDAG &DAG) const {
+  SDLoc DL(N);
+  EVT VT = N->getValueType(0);
+  SDValue ListPtr = N->getOperand(1);
+  const Value *SV = cast<SrcValueSDNode>(N->getOperand(2))->getValue();
+  unsigned Size = VT.getStoreSize();
+  assert((Size == 4 || Size == 8) && "va_arg of an unexpected type");
+
+  SDValue Cur = DAG.getLoad(MVT::i32, DL, N->getOperand(0), ListPtr,
+                            MachinePointerInfo(SV));
+  SDValue Next = DAG.getNode(ISD::SUB, DL, MVT::i32, Cur,
+                             DAG.getConstant(Size, DL, MVT::i32));
+  if (Size > 4)
+    Next = DAG.getNode(ISD::AND, DL, MVT::i32, Next,
+                       DAG.getSignedConstant(-8, DL, MVT::i32));
+  SDValue Store = DAG.getStore(Cur.getValue(1), DL, Next, ListPtr,
+                               MachinePointerInfo(SV));
+  SDValue Lo = DAG.getLoad(MVT::i32, DL, Store, Next, MachinePointerInfo());
+  if (Size == 4) {
+    Chain = Lo.getValue(1);
+    return Lo;
+  }
+  SDValue HiPtr = DAG.getNode(ISD::ADD, DL, MVT::i32, Next,
+                              DAG.getConstant(4, DL, MVT::i32));
+  SDValue Hi = DAG.getLoad(MVT::i32, DL, Store, HiPtr, MachinePointerInfo());
+  Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Lo.getValue(1),
+                      Hi.getValue(1));
+  return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi);
 }
 
 SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
