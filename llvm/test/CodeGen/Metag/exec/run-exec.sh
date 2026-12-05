@@ -43,6 +43,10 @@
 #                       object; --lib1-skip REGEX leaves routines out
 #                       (those support.c has its own version of: modsi3
 #                       and the two unord routines)
+#   --rt-objs "FILES"  objects or archives that give every runtime routine
+#                       (division, 64-bit shifts, soft float, mem*): used in
+#                       place of support.c and lib1funcs; start-up and the
+#                       C++ runtime are still built here
 #   --mkldr "CMD"       wraps a flat binary for the emulator's loader; run as
 #                       CMD IN.bin OUT.ldr LOAD-ADDRESS STACK-ADDRESS
 #   --load ADDR         link and load address
@@ -76,7 +80,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 
-work= llc= clang= opt=-O2 refcc= refopt=-O2 refsed= as= ld= lib1= lib1skip='^$'
+work= llc= clang= opt=-O2 refcc= refopt=-O2 refsed= as= ld= lib1= lib1skip='^$' rtlib=
 mkldr= load= stack= emu= emuenv= port= kernels= hostcxx=g++ limit=120 self=
 corpus= corpusflags= corpustst= corpusknown=/dev/null jobs=4
 rungs=
@@ -93,6 +97,7 @@ while [ $# -gt 0 ]; do
     --ld) ld=$2; shift 2 ;;
     --lib1funcs) lib1=$2; shift 2 ;;
     --lib1-skip) lib1skip=$2; shift 2 ;;
+    --rt-objs) rtlib=$2; shift 2 ;;
     --mkldr) mkldr=$2; shift 2 ;;
     --load) load=$2; shift 2 ;;
     --stack) stack=$2; shift 2 ;;
@@ -156,7 +161,9 @@ runtime() {
   ref_cc "$work/rt/cxxrt.o" "$here/cxxrt.c" -O1 || return 1
   ref_cc "$work/rt/support.o" "$here/support.c" -O1 || return 1
   rtobjs="$work/rt/support.o"
-  if [ -n "$lib1" ]; then
+  if [ -n "$rtlib" ]; then
+    rtobjs="$rtlib"
+  elif [ -n "$lib1" ]; then
     for d in $(grep -o '^#ifdef  *L_[a-z0-9_]*' "$lib1" | sed 's/#ifdef  *//' |
                sort -u | grep -v -E "$lib1skip"); do
       $refcc -E -P -x assembler-with-cpp -D$d "$lib1" > "$work/rt/$d.s" || return 1
