@@ -166,6 +166,35 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
   }
 }
 
+// The 16-bit immediate of ADD/SUB is zero-extended here, and ADDT/SUBT add
+// (subtract) their immediate shifted left by 16, so the two halves of the
+// magnitude go separately.  The register moves in one direction only, so
+// a stack pointer never passes its final value on the way.
+void llvm::Metag::adjustReg(MachineBasicBlock &MBB,
+                            MachineBasicBlock::iterator I, const DebugLoc &DL,
+                            const TargetInstrInfo &TII, Register Reg,
+                            int64_t Amount, MachineInstr::MIFlag Flag) {
+  bool Sub = Amount < 0;
+  uint64_t Mag = Sub ? -(uint64_t)Amount : (uint64_t)Amount;
+  if (Mag >> 32)
+    reportFatalUsageError("Metag: stack adjustment does not fit in 32 bits");
+  if (uint64_t Lo = Mag & 0xffff)
+    BuildMI(MBB, I, DL, TII.get(Sub ? Metag::SUBxi : Metag::ADDxi), Reg)
+        .addReg(Reg)
+        .addImm(Lo)
+        .setMIFlag(Flag);
+  if (uint64_t Hi = Mag >> 16)
+    BuildMI(MBB, I, DL, TII.get(Sub ? Metag::SUBTxi : Metag::ADDTxi), Reg)
+        .addReg(Reg)
+        .addImm(Hi)
+        .setMIFlag(Flag);
+}
+
+unsigned llvm::Metag::adjustRegCost(int64_t Amount) {
+  uint64_t Mag = Amount < 0 ? -(uint64_t)Amount : (uint64_t)Amount;
+  return ((Mag & 0xffff) != 0) + ((Mag >> 16) != 0);
+}
+
 bool MetagInstrInfo::verifyInstruction(const MachineInstr &MI,
                                        StringRef &ErrInfo) const {
   if (const char *Err = Metag::unitError(MI)) {

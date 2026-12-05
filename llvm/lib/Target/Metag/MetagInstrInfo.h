@@ -78,6 +78,17 @@ namespace Metag {
 // by a register with its sources in two units, say), or null.  Only
 // physical registers are checked.
 const char *unitError(const MachineInstr &MI);
+
+// Adds Amount to the physical register Reg in place (subtracts it when it
+// is negative): ADD or SUB for the low half, ADDT or SUBT for the high
+// half, nothing at all for zero.  The magnitude must be below 2^32.  Any
+// unit; Reg is source and result, so no scratch register is needed.
+void adjustReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+               const DebugLoc &DL, const TargetInstrInfo &TII, Register Reg,
+               int64_t Amount,
+               MachineInstr::MIFlag Flag = MachineInstr::NoFlags);
+// How many instructions adjustReg emits for Amount (0, 1 or 2).
+unsigned adjustRegCost(int64_t Amount);
 } // namespace Metag
 
 } // namespace llvm

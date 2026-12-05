@@ -185,15 +185,13 @@ static void popPairs(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
   };
   auto Flag = MachineInstr::FrameDestroy;
 
-  unsigned ByPops = N + (Rest != 0);
-  unsigned ByMulti = N < 2 ? ~0u : StackSize <= 255 ? 3 : 4;
+  unsigned ByPops = N + Metag::adjustRegCost(Rest);
+  unsigned ByMulti =
+      N < 2 ? ~0u
+            : StackSize <= 255 ? 3 : 2 + 2 * Metag::adjustRegCost(StackSize);
   if (ByPops <= ByMulti) {
     // Drop what lies above the pairs, then pop them from the top down.
-    if (Rest)
-      BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0StP)
-          .addReg(Metag::A0StP)
-          .addImm(Rest)
-          .setMIFlag(Flag);
+    Metag::adjustReg(MBB, I, DL, TII, Metag::A0StP, -(int64_t)Rest, Flag);
     for (unsigned P = 8; P-- != 4;)
       if (Pairs & (1u << P))
         BuildMI(MBB, I, DL, TII.get(Metag::POP1))
@@ -214,10 +212,7 @@ static void popPairs(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
     BuildMI(MBB, I, DL, TII.get(Metag::MOVrr), Metag::A0_2)
         .addReg(Metag::A0StP)
         .setMIFlag(Flag);
-    BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0_2)
-        .addReg(Metag::A0_2)
-        .addImm(StackSize)
-        .setMIFlag(Flag);
+    Metag::adjustReg(MBB, I, DL, TII, Metag::A0_2, -(int64_t)StackSize, Flag);
   }
   static const unsigned Opc[] = {0, Metag::MGETL2, Metag::MGETL3,
                                  Metag::MGETL4};
@@ -231,10 +226,7 @@ static void popPairs(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
     if (Pairs & (1u << P))
       MIB.addReg(PairD1[P - 4], RegState::Implicit | State(PairD1[P - 4]));
   MIB.setMIFlag(Flag);
-  BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0StP)
-      .addReg(Metag::A0StP)
-      .addImm(StackSize)
-      .setMIFlag(Flag);
+  Metag::adjustReg(MBB, I, DL, TII, Metag::A0StP, -(int64_t)StackSize, Flag);
 }
 
 void MetagFrameLowering::processFunctionBeforeFrameFinalized(
@@ -259,10 +251,7 @@ static void accessFramePointerSlot(MachineBasicBlock &MBB,
     BuildMI(MBB, I, DL, TII.get(Metag::MOVrr), Metag::A0_2)
         .addReg(Metag::A0StP)
         .setMIFlag(Flag);
-    BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0_2)
-        .addReg(Metag::A0_2)
-        .addImm(Below)
-        .setMIFlag(Flag);
+    Metag::adjustReg(MBB, I, DL, TII, Metag::A0_2, -Below, Flag);
     Base = Metag::A0_2;
     Offset = 0;
   }
@@ -286,28 +275,24 @@ void MetagFrameLowering::emitPrologue(MachineFunction &MF,
   uint64_t StackSize = MFI.getStackSize();
   if (StackSize == 0)
     return;
-  if (StackSize > 65535)
-    reportFatalUsageError("Metag: stack frame is larger than 64K");
+  // A frame of 64K or more takes two instructions (ADD and ADDT) wherever
+  // its size is added or subtracted; see Metag::adjustReg.
 
   MachineBasicBlock::iterator I = MBB.begin();
   DebugLoc DL;
   if (unsigned Pairs = MF.getInfo<MetagMachineFunctionInfo>()->getSavedPairs()) {
     // The push raises the stack pointer past the pairs; add the rest.
     pushPairs(MBB, I, DL, TII, Pairs, savedRegisters(MF));
-    if (uint64_t Rest = StackSize - 8 * llvm::popcount(Pairs))
-      BuildMI(MBB, I, DL, TII.get(Metag::ADDxi), Metag::A0StP)
-          .addReg(Metag::A0StP)
-          .addImm(Rest)
-          .setMIFlag(MachineInstr::FrameSetup);
+    Metag::adjustReg(MBB, I, DL, TII, Metag::A0StP,
+                     StackSize - 8 * llvm::popcount(Pairs),
+                     MachineInstr::FrameSetup);
     return;
   }
 
   // Raise the stack pointer before the callee-saved registers are stored
-  // below it.
-  BuildMI(MBB, I, DL, TII.get(Metag::ADDxi), Metag::A0StP)
-      .addReg(Metag::A0StP)
-      .addImm(StackSize)
-      .setMIFlag(MachineInstr::FrameSetup);
+  // below it.  In two steps for a large frame, both upwards.
+  Metag::adjustReg(MBB, I, DL, TII, Metag::A0StP, StackSize,
+                   MachineInstr::FrameSetup);
   if (!hasFP(MF))
     return;
 
@@ -319,10 +304,8 @@ void MetagFrameLowering::emitPrologue(MachineFunction &MF,
   BuildMI(MBB, I, DL, TII.get(Metag::MOVrr), Metag::A0FrP)
       .addReg(Metag::A0StP)
       .setMIFlag(MachineInstr::FrameSetup);
-  BuildMI(MBB, I, DL, TII.get(Metag::SUBxi), Metag::A0FrP)
-      .addReg(Metag::A0FrP)
-      .addImm(StackSize)
-      .setMIFlag(MachineInstr::FrameSetup);
+  Metag::adjustReg(MBB, I, DL, TII, Metag::A0FrP, -(int64_t)StackSize,
+                   MachineInstr::FrameSetup);
 }
 
 void MetagFrameLowering::emitEpilogue(MachineFunction &MF,
@@ -347,20 +330,16 @@ void MetagFrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, MBBI, DL, TII.get(Metag::MOVrr), Metag::A0StP)
         .addReg(Metag::A0FrP)
         .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, MBBI, DL, TII.get(Metag::ADDxi), Metag::A0StP)
-        .addReg(Metag::A0StP)
-        .addImm(StackSize)
-        .setMIFlag(MachineInstr::FrameDestroy);
+    Metag::adjustReg(MBB, MBBI, DL, TII, Metag::A0StP, StackSize,
+                     MachineInstr::FrameDestroy);
     int FI =
         MF.getInfo<MetagMachineFunctionInfo>()->getFramePointerSaveIndex();
     accessFramePointerSlot(MBB, MBBI, DL, TII, Metag::GETD,
                            StackSize - MFI.getObjectOffset(FI),
                            MachineInstr::FrameDestroy);
   }
-  BuildMI(MBB, MBBI, DL, TII.get(Metag::SUBxi), Metag::A0StP)
-      .addReg(Metag::A0StP)
-      .addImm(StackSize)
-      .setMIFlag(MachineInstr::FrameDestroy);
+  Metag::adjustReg(MBB, MBBI, DL, TII, Metag::A0StP, -(int64_t)StackSize,
+                   MachineInstr::FrameDestroy);
 }
 
 // Without a frame pointer the outgoing-argument area is part of the frame
@@ -373,10 +352,9 @@ MachineBasicBlock::iterator MetagFrameLowering::eliminateCallFramePseudoInstr(
   if (!hasReservedCallFrame(MF) && Amount != 0) {
     const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
     bool Setup = I->getOpcode() == TII.getCallFrameSetupOpcode();
-    BuildMI(MBB, I, I->getDebugLoc(),
-            TII.get(Setup ? Metag::ADDxi : Metag::SUBxi), Metag::A0StP)
-        .addReg(Metag::A0StP)
-        .addImm(alignTo(Amount, getStackAlign()));
+    int64_t Bytes = alignTo(Amount, getStackAlign());
+    Metag::adjustReg(MBB, I, I->getDebugLoc(), TII, Metag::A0StP,
+                     Setup ? Bytes : -Bytes);
   }
   return MBB.erase(I);
 }

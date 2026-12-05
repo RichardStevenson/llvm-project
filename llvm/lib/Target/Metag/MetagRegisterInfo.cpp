@@ -17,6 +17,7 @@
 #include "MCTargetDesc/MetagInstPrinter.h"
 #include "MCTargetDesc/MetagMCTargetDesc.h"
 #include "MetagFrameLowering.h"
+#include "MetagInstrInfo.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -108,8 +109,8 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                    MI.getOperand(FIOperandNum + 1).getImm();
   if (!HasFP)
     Offset -= (int64_t)MFI.getStackSize();
-  if (Offset < -65535 || Offset > 65535)
-    report_fatal_error("Metag: stack frame offset is out of range");
+  // Offsets beyond 16 bits (frames over 64K) take ADDT/SUBT as well as
+  // ADD/SUB below: see Metag::adjustReg.
 
   if (MI.getOpcode() == Metag::LEAFI) {
     Register Dst = MI.getOperand(0).getReg();
@@ -119,11 +120,7 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
           .addImm(-Offset);
     } else {
       BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Dst).addReg(Base);
-      if (Offset != 0)
-        BuildMI(MBB, II, DL,
-                TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi), Dst)
-            .addReg(Dst)
-            .addImm(Offset < 0 ? -Offset : Offset);
+      Metag::adjustReg(MBB, II, DL, TII, Dst, Offset);
     }
     MI.eraseFromParent();
     return true;
@@ -138,10 +135,7 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   // Too far or misaligned for the instruction: form the address in the
   // reserved scratch register.
   BuildMI(MBB, II, DL, TII.get(Metag::MOVrr), Metag::A0_2).addReg(Base);
-  BuildMI(MBB, II, DL, TII.get(Offset < 0 ? Metag::SUBxi : Metag::ADDxi),
-          Metag::A0_2)
-      .addReg(Metag::A0_2)
-      .addImm(Offset < 0 ? -Offset : Offset);
+  Metag::adjustReg(MBB, II, DL, TII, Metag::A0_2, Offset);
   MI.getOperand(FIOperandNum).ChangeToRegister(Metag::A0_2, false, false,
                                                /*isKill=*/true);
   MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);

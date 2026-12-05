@@ -284,6 +284,12 @@ def ADDxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
                   "ADD\t$dst, $a, #$imm", []>;
 def SUBxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
                   "SUB\t$dst, $a, #$imm", []>;
+// The same on the high half: the immediate (0..65535) is shifted left by
+// 16.  With ADDxi/SUBxi this reaches any 32-bit amount (frames over 64K).
+def ADDTxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
+                   "ADDT\t$dst, $a, #$imm", []>;
+def SUBTxi : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
+                   "SUBT\t$dst, $a, #$imm", []>;
 }
 // Register in any unit = stack pointer - (0..255).
 def SUBsp : MInst<(outs AllRegs:$dst), (ins AllRegs:$a, i32imm:$imm),
