@@ -75,12 +75,9 @@ define i64 @wide(i64 %a, i32 %b) {
   ret i64 %r
 }
 ; CHECK-LABEL: _add64:
-; CHECK:       ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
-; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Re0, #1
-; CHECK-NEXT:  CMP{{[[:space:]]+}}D0Re0, D0Ar2
-; CHECK-NEXT:  SUBHS{{[[:space:]]+}}D1Re0, D1Re0, #1
-; CHECK:       ADD{{[[:space:]]+}}D0Ar2, D1Ar1, D1Ar3
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D0Ar2, D1Re0
+; CHECK:       ADDS{{[[:space:]]+}}D0Re0, D0Ar2, D0Ar4
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Ar1, D1Ar3
+; CHECK-NEXT:  ADDCS{{[[:space:]]+}}D1Re0, D1Re0, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i64 @add64(i64 %a, i64 %b) {
   %r = add i64 %a, %b

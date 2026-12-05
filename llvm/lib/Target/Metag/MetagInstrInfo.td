@@ -45,6 +45,14 @@ def MetagBrCC : SDNode<"MetagISD::BR_CC", SDT_MetagBrCC,
                        [SDNPHasChain, SDNPInGlue]>;
 def MetagSelectCC : SDNode<"MetagISD::SELECT_CC", SDT_MetagSelectCC,
                            [SDNPInGlue]>;
+// The low and high words of a 64-bit addition or subtraction: the carry
+// (borrow) of the first goes to the second in the flags.
+def SDT_MetagCarry : SDTypeProfile<1, 2, [SDTCisVT<0, i32>, SDTCisSameAs<0, 1>,
+                                          SDTCisSameAs<0, 2>]>;
+def MetagAddS : SDNode<"MetagISD::ADDS", SDT_MetagCarry, [SDNPOutGlue]>;
+def MetagSubS : SDNode<"MetagISD::SUBS", SDT_MetagCarry, [SDNPOutGlue]>;
+def MetagAddX : SDNode<"MetagISD::ADDX", SDT_MetagCarry, [SDNPInGlue]>;
+def MetagSubX : SDNode<"MetagISD::SUBX", SDT_MetagCarry, [SDNPInGlue]>;
 def SDT_MetagSetRpt : SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>;
 def SDT_MetagBrRpt : SDTypeProfile<0, 1, [SDTCisVT<0, OtherVT>]>;
 def MetagSetRpt : SDNode<"MetagISD::SETRPT", SDT_MetagSetRpt,
@@ -205,6 +213,32 @@ def SUBri8 : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
 def ANDri8 : MInst<(outs DR:$dst), (ins DR:$a, i32imm:$imm),
                    "AND\t$dst, $a, #$imm",
                    [(set DR:$dst, (and DR:$a, imm8u:$imm))]>;
+}
+
+// The low word of a 64-bit addition or subtraction sets the carry flag.
+def : Pat<(MetagAddS DR:$a, DR:$b), (ADDrrS DR:$a, DR:$b)>;
+def : Pat<(MetagSubS DR:$a, DR:$b), (SUBrrS DR:$a, DR:$b)>;
+let AddedComplexity = 2 in {
+def : Pat<(MetagAddS DR:$a, imm8u:$i), (ADDri8S DR:$a, imm8u:$i)>;
+def : Pat<(MetagSubS DR:$a, imm8u:$i), (SUBri8S DR:$a, imm8u:$i)>;
+}
+// The high word adds (subtracts) the carry (borrow): CS is LO.
+let Uses = [CC], Size = 8 in {
+def ADDX : MInst<(outs DR:$dst), (ins DR:$a, DR:$b),
+                 "ADD\t$dst, $a, $b\n\tADDCS\t$dst, $dst, #1",
+                 [(set DR:$dst, (MetagAddX DR:$a, DR:$b))]>;
+def SUBX : MInst<(outs DR:$dst), (ins DR:$a, DR:$b),
+                 "SUB\t$dst, $a, $b\n\tSUBCS\t$dst, $dst, #1",
+                 [(set DR:$dst, (MetagSubX DR:$a, DR:$b))]>;
+// A high word of zero (a 32-bit value widened): no register for it.
+let AddedComplexity = 2 in {
+def ADDX0 : MInst<(outs DR:$dst), (ins DR:$a),
+                  "MOV\t$dst, $a\n\tADDCS\t$dst, $dst, #1",
+                  [(set DR:$dst, (MetagAddX DR:$a, 0))]>;
+def SUBX0 : MInst<(outs DR:$dst), (ins DR:$a),
+                  "MOV\t$dst, $a\n\tSUBCS\t$dst, $dst, #1",
+                  [(set DR:$dst, (MetagSubX DR:$a, 0))]>;
+}
 }
 
 def NEG : MInst<(outs DR:$dst), (ins DR:$a), "NEG\t$dst, $a",

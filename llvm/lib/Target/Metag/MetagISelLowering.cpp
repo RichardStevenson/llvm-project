@@ -87,7 +87,10 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
                      LibCall);
   setOperationAction({ISD::SDIVREM, ISD::UDIVREM}, MVT::i32, Expand);
 
-  // No carry is modelled; 64-bit add and subtract compute it by comparison.
+  // A 64-bit addition or subtraction is ADDS/SUBS on the low words and an
+  // operation that adds the carry on the high words (ReplaceNodeResults);
+  // the generic carry nodes are not used.
+  setOperationAction({ISD::ADD, ISD::SUB}, MVT::i64, Custom);
   setOperationAction({ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE,
                       ISD::UADDO_CARRY, ISD::USUBO_CARRY, ISD::UADDO,
                       ISD::USUBO, ISD::SADDO, ISD::SSUBO},
@@ -279,6 +282,19 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
 void MetagTargetLowering::ReplaceNodeResults(SDNode *N,
                                              SmallVectorImpl<SDValue> &Results,
                                              SelectionDAG &DAG) const {
+  if (N->getOpcode() == ISD::ADD || N->getOpcode() == ISD::SUB) {
+    assert(N->getValueType(0) == MVT::i64 && "unexpected type to replace");
+    bool Add = N->getOpcode() == ISD::ADD;
+    SDLoc DL(N);
+    auto [AL, AH] = DAG.SplitScalar(N->getOperand(0), DL, MVT::i32, MVT::i32);
+    auto [BL, BH] = DAG.SplitScalar(N->getOperand(1), DL, MVT::i32, MVT::i32);
+    SDValue Lo = DAG.getNode(Add ? MetagISD::ADDS : MetagISD::SUBS, DL,
+                             DAG.getVTList(MVT::i32, MVT::Glue), AL, BL);
+    SDValue Hi = DAG.getNode(Add ? MetagISD::ADDX : MetagISD::SUBX, DL,
+                             MVT::i32, AH, BH, Lo.getValue(1));
+    Results.push_back(DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi));
+    return;
+  }
   if (N->getOpcode() != ISD::VAARG)
     return;
   SDValue Chain;
