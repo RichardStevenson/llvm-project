@@ -43,12 +43,10 @@ define i32 @tied(i32 %a) {
 }
 
 ; CHECK-LABEL: _named:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0.5
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0.5, D1.5
 ; CHECK:       MOV{{[[:space:]]+}}D0.5, TXTIMER
 ; CHECK:       MOV{{[[:space:]]+}}D0Re0, D0.5
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0StP+#-8]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.5, D1.5, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @named() {
   %r = call i32 asm "MOV $0, TXTIMER", "={D0.5}"()
@@ -56,12 +54,10 @@ define i32 @named() {
 }
 
 ; CHECK-LABEL: _clobber:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0.6
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0.6, D1.6
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D1Ar1
 ; CHECK:       SETD{{[[:space:]]+}}[D0Re0], D0Ar2
-; CHECK:       GETD{{[[:space:]]+}}D0.6, [A0StP+#-8]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK:       GETL{{[[:space:]]+}}D0.6, D1.6, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @clobber(ptr %p, i32 %v) {
   call void asm sideeffect "SETD [$0], $1", "r,r,~{memory},~{D0.6}"(ptr %p, i32 %v)

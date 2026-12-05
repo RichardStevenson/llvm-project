@@ -28,6 +28,10 @@ class MetagMachineFunctionInfo : public MachineFunctionInfo {
   /// kept in.
   int FramePointerSaveIndex = 0;
 
+  /// The callee-saved register pairs (D0.n with D1.n, bit n) that the
+  /// prologue pushes; zero if the registers are saved one by one.
+  unsigned SavedPairs = 0;
+
 public:
   MetagMachineFunctionInfo() = default;
   MetagMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI) {
@@ -46,6 +50,9 @@ public:
 
   int getFramePointerSaveIndex() const { return FramePointerSaveIndex; }
   void setFramePointerSaveIndex(int FI) { FramePointerSaveIndex = FI; }
+
+  unsigned getSavedPairs() const { return SavedPairs; }
+  void setSavedPairs(unsigned Pairs) { SavedPairs = Pairs; }
 };
 
 } // namespace llvm

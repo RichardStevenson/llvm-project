@@ -276,6 +276,41 @@ def : Pat<(sextloadi16 addrW:$addr), (XSDW (GETW addrW:$addr))>;
 def : Pat<(sextloadi8 addrB:$addr), (XSDB (GETB addrB:$addr))>;
 
 //===----------------------------------------------------------------------===//
+// Saving and restoring registers
+//===----------------------------------------------------------------------===//
+
+// The 64-bit store and load forms move D0.n and D1.n together.  Frame
+// lowering saves the callee-saved registers this way: one instruction
+// pushes every pair (named by its D0 half; the D1 halves are implicit
+// operands) and raises the stack pointer past them.
+let Defs = [A0StP], Uses = [A0StP], mayStore = 1 in {
+def PUSH1 : MInst<(outs), (ins AllRegs:$a, AllRegs:$a1),
+                  "SETL\t[A0StP++], $a, $a1", []>;
+def PUSH2 : MInst<(outs), (ins AllRegs:$a, AllRegs:$b),
+                  "MSETL\t[A0StP++], $a, $b", []>;
+def PUSH3 : MInst<(outs), (ins AllRegs:$a, AllRegs:$b, AllRegs:$c),
+                  "MSETL\t[A0StP++], $a, $b, $c", []>;
+def PUSH4 : MInst<(outs), (ins AllRegs:$a, AllRegs:$b, AllRegs:$c,
+                             AllRegs:$d),
+                  "MSETL\t[A0StP++], $a, $b, $c, $d", []>;
+}
+// Lowers the stack pointer by one pair and loads it.
+let Defs = [A0StP], Uses = [A0StP], mayLoad = 1 in
+def POP1 : MInst<(outs AllRegs:$a, AllRegs:$a1), (ins),
+                 "GETL\t$a, $a1, [--A0StP]", []>;
+// Loads several pairs upwards from a base register, which moves past them.
+let mayLoad = 1, Constraints = "$base = $wb" in {
+def MGETL2 : MInst<(outs AllRegs:$a, AllRegs:$b, AllRegs:$wb),
+                   (ins AllRegs:$base), "MGETL\t$a, $b, [$base++]", []>;
+def MGETL3 : MInst<(outs AllRegs:$a, AllRegs:$b, AllRegs:$c, AllRegs:$wb),
+                   (ins AllRegs:$base), "MGETL\t$a, $b, $c, [$base++]", []>;
+def MGETL4 : MInst<(outs AllRegs:$a, AllRegs:$b, AllRegs:$c, AllRegs:$d,
+                         AllRegs:$wb),
+                   (ins AllRegs:$base), "MGETL\t$a, $b, $c, $d, [$base++]",
+                   []>;
+}
+
+//===----------------------------------------------------------------------===//
 // Compare, branch, select
 //===----------------------------------------------------------------------===//
 

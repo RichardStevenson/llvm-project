@@ -57,16 +57,16 @@ define void @after_wide(i32 %n, i64 %w, ...) {
   ret void
 }
 ; CHECK-LABEL: _all_named_in_registers:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #12
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #20
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #4
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Re0
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _take
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-8]
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @all_named_in_registers(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, ...) {
   %ap = alloca ptr
@@ -75,16 +75,16 @@ define void @all_named_in_registers(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 
   ret void
 }
 ; CHECK-LABEL: _named_on_stack:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #16
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #24
 ; CHECK-NEXT:  OR{{[[:space:]]+}}D0Re0, D0Re0, #4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #4
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Re0
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _take
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-8]
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @named_on_stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, ...) {
   %ap = alloca ptr
@@ -93,8 +93,7 @@ define void @named_on_stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 
   ret void
 }
 ; CHECK-LABEL: _pass:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #3
@@ -105,8 +104,7 @@ define void @named_on_stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, D0FrT
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #6
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _vext
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-8]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @pass(i32 %x) {
   %r = call i32 (i32, ...) @vext(i32 1, i32 %x, i64 12884901890, i32 5, i32 6)

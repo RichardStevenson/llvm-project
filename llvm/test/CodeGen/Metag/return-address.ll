@@ -19,15 +19,12 @@ define ptr @ret_addr() {
 }
 
 ; CHECK-LABEL: _ret_addr_after_call:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0.5
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
+; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.5, D1RtP
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _callee
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D0.5
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-8]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0StP+#-4]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.5, D1.5, [--A0StP]
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define ptr @ret_addr_after_call() {
   call void @callee()

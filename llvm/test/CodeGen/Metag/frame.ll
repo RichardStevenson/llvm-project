@@ -9,16 +9,16 @@
 declare void @use(ptr)
 
 ; CHECK-LABEL: _local:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1RtP
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #3
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #4
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Re0
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-4]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-8]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-8]
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @local() {
   %x = alloca i32
@@ -28,19 +28,15 @@ define i32 @local() {
   ret i32 %v
 }
 ; CHECK-LABEL: _big:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #12008
-; CHECK-NEXT:  MOV{{[[:space:]]+}}A0.2, A0StP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0.2, A0.2, #12008
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0.2], D1RtP
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #12000
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, A0StP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #12004
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #12000
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-8]
-; CHECK-NEXT:  MOV{{[[:space:]]+}}A0.2, A0StP
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0.2, A0.2, #12008
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0.2]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #12008
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0StP+#-4]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #12000
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @big() {
   %x = alloca [3000 x i32]
@@ -49,21 +45,36 @@ define i32 @big() {
   %v = load i32, ptr %q
   ret i32 %v
 }
+; CHECK-LABEL: _far:
+; CHECK:       SETL{{[[:space:]]+}}[A0StP++], D0FrT, D1RtP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #12000
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #12000
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0.2, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0.2, A0.2, #12000
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [A0.2]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #12000
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
+define i32 @far() {
+  %x = alloca [3000 x i32]
+  call void @use(ptr %x)
+  %v = load i32, ptr %x
+  ret i32 %v
+}
 ; CHECK-LABEL: _keep:
-; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #16
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0.5
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D0.6
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D1RtP
+; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0FrT, D0.5, D0.6
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.5, D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0.6, D1Ar1
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, #0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, D0Re0
 ; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.6, D0.5
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0StP+#-16]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.6, [A0StP+#-12]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0StP+#-8]
-; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.6, D1.6, [--A0StP]
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.5, D1.5, [--A0StP]
+; CHECK-NEXT:  GETL{{[[:space:]]+}}D0FrT, D1RtP, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @keep(i32 %a, i32 %b) {
   call void @use(ptr null)
