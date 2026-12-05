@@ -133,6 +133,12 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
     if (!sameUnit(MI, 0, 1))
       return "sign extension needs source and destination in one unit";
     return nullptr;
+  case Metag::GETDrr:
+  case Metag::GETWrr:
+  case Metag::GETBrr:
+    if (!sameUnit(MI, 1, 2))
+      return "a register index needs the base in its unit";
+    return nullptr;
   case Metag::MIN:
   case Metag::MAX:
     if (!sameUnit(MI, 0, 1) || !sameUnit(MI, 1, 2))

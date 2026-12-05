@@ -383,6 +383,38 @@ def SETBpi : MInst<(outs DR:$wb), (ins DR:$src, DR:$base, i32imm:$inc),
                                                  postIncB:$inc))]>;
 }
 
+// Loads from base + index register: base and index in one unit (D0 here),
+// the result in either.  (Stores of this form need the value in another
+// unit than the base, so they are not used.)
+let mayLoad = 1 in {
+def GETDrr : MInst<(outs DR:$dst), (ins GPR:$base, GPR:$idx),
+                   "GETD\t$dst, [$base+$idx]", []>;
+def GETWrr : MInst<(outs DR:$dst), (ins GPR:$base, GPR:$idx),
+                   "GETW\t$dst, [$base+$idx]", []>;
+def GETBrr : MInst<(outs DR:$dst), (ins GPR:$base, GPR:$idx),
+                   "GETB\t$dst, [$base+$idx]", []>;
+}
+// A constant offset (base + immediate) is matched first.
+def nonConstAdd : PatFrag<(ops node:$a, node:$b), (add node:$a, node:$b), [{
+  return !isa<ConstantSDNode>(N->getOperand(1)) &&
+         !isa<ConstantSDNode>(N->getOperand(0));
+}]>;
+let AddedComplexity = 20 in {
+def : Pat<(i32 (load (nonConstAdd GPR:$a, GPR:$b))), (GETDrr GPR:$a, GPR:$b)>;
+def : Pat<(i32 (zextloadi16 (nonConstAdd GPR:$a, GPR:$b))),
+          (GETWrr GPR:$a, GPR:$b)>;
+def : Pat<(i32 (extloadi16 (nonConstAdd GPR:$a, GPR:$b))),
+          (GETWrr GPR:$a, GPR:$b)>;
+def : Pat<(i32 (zextloadi8 (nonConstAdd GPR:$a, GPR:$b))),
+          (GETBrr GPR:$a, GPR:$b)>;
+def : Pat<(i32 (extloadi8 (nonConstAdd GPR:$a, GPR:$b))),
+          (GETBrr GPR:$a, GPR:$b)>;
+def : Pat<(i32 (sextloadi16 (nonConstAdd GPR:$a, GPR:$b))),
+          (XSDW (GETWrr GPR:$a, GPR:$b))>;
+def : Pat<(i32 (sextloadi8 (nonConstAdd GPR:$a, GPR:$b))),
+          (XSDB (GETBrr GPR:$a, GPR:$b))>;
+}
+
 def : Pat<(i32 (load addrD:$addr)), (GETD addrD:$addr)>;
 def : Pat<(store DR:$src, addrD:$addr), (SETD DR:$src, addrD:$addr)>;
 
