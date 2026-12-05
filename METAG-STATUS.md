@@ -1,6 +1,6 @@
 # Imagination META backend: status
 
-Measured 2026-12-05 (fourth round the same day). Everything marked **[emulator]** was run in a META core
+Measured 2026-12-05 (fifth round the same day). Everything marked **[emulator]** was run in a META core
 emulator (a QEMU build with a META 2.1 core model, no network); nothing here
 ran on hardware.
 
@@ -9,7 +9,7 @@ ran on hardware.
 | | |
 |---|---|
 | LLVM | 23.1.7, tag `llvmorg-23.1.7` (commit `6532c2154`), shallow clone |
-| Branch | `metag/23.1.7`; tags `rung-0` … `rung-6` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the end of the second round, `cxx-runtime` the third, `gcc-corpus` the commit this report describes |
+| Branch | `metag/23.1.7`; tags `rung-0` … `rung-6` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the end of the second round, `cxx-runtime` the third, `gcc-corpus` the fourth, `alloca` the commit this report describes |
 | Triple | `metag` (`llc -mtriple=metag`, `clang --target=metag`) |
 | Output | assembly text only, for the existing GNU assembler (binutils 2.30 `metag-linux-as`) and linker |
 | Build | `-DLLVM_TARGETS_TO_BUILD="" -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Metag -DLLVM_ENABLE_PROJECTS=clang` |
@@ -19,13 +19,13 @@ Size of the new target, in lines:
 | Part | Files | Lines |
 |---|---:|---:|
 | Edits to existing LLVM, Clang and libc++ files (triple, data layout, runtime-library entry, build lists, Clang target table, Clang ABI hook-up, record layout, driver defaults, header search, one libc++ struct) | 18 | 62 added, 4 removed |
-| Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,460, CMake 88) | 36 | 2,998 |
+| Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,615, CMake 88) | 36 | 3,153 |
 | Clang target, `clang/lib/Basic/Targets/Metag.{h,cpp}` | 2 | 115 |
 | Clang ABI description, `clang/lib/CodeGen/Targets/Metag.cpp` | 1 | 148 |
 | Clang driver toolchain, `clang/lib/Driver/ToolChains/Metag.{h,cpp}` | 2 | 206 |
-| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 13 | 1,007 |
+| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 14 | 1,092 |
 | Clang tests, `clang/test/{CodeGen/metag-abi.c,CodeGen/metag-large-arg.c,Sema/metag-record-layout.c,Driver/metag-toolchain.c}` | 4 | 176 |
-| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` (of which the C++ runtime `cxxrt.c` is 185) | 65 | 4,381 |
+| Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` (of which the C++ runtime `cxxrt.c` is 185) | 65 | 4,498 |
 
 The backend covers what was asked and no more: move, add, subtract, logic,
 shifts, multiply, compare, conditional and unconditional branch, call and
@@ -36,7 +36,8 @@ functions; and, since the third round, driver defaults and what C++ with
 global objects, local statics and the heap needs at run time; and, since the
 fourth round, inline assembly with operands, `__builtin_return_address(0)`
 and `__builtin_frame_address(0)`, and comparisons of vector types (expanded
-element by element). There is no
+element by element); and, since the fifth round, `alloca` and variable-length
+arrays, for which a function gets a frame pointer. There is no
 MiniM, conditional execution, hardware loop, DSP form,
 64-bit paired access, object-file writer, debug information or performance
 work.
@@ -58,10 +59,10 @@ images in the emulator and compares every value the program reports.
 | 5 | Variadic functions and `va_list`, in both call directions (`exec/rung5_*`): 35 cases reading `int`, `long long`, `double`, pointers and structs of one to five words; named arguments that fill none, some or all of the argument registers (including a named `long long` and a named struct); a `va_list` started in one compiler's code and read in the other's; `va_copy` | **pass [emulator]**: 211 of 211 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
 | 6 | C++ that needs a runtime (`exec/rung6.cpp`, linked with `exec/cxxrt.c`): 89 events reported in order. Global objects constructed before `main` and destroyed after it in reverse, an array of objects, a global that owns heap memory until exit, template and inline statics, local statics (one first reached from a global constructor), `new`/`delete` through a base with a virtual destructor, `new[]`/`delete[]` with destructors, placement `new`, calls and a deleting destructor through a second base (thunks), a virtual base, pointers to member functions and data, a vector over raw storage, an owning pointer, a type-erased callable holding lambdas, and the count of live heap blocks at each stage and after the last destructor | **pass [emulator]**: 89 of 89 reports identical to a host build's at `-O0`, `-O1`, `-O2`, `-Os` |
 | driver | Rung 1 again with the Clang driver doing every step and no flag beyond `--target=metag` and where the GNU tools are (`-B`): `clang -c` runs the assembler, `clang … -o` runs the linker | **pass [emulator]**: 52 of 52 reports identical at `-O0`, `-O1`, `-O2`, `-Os` |
-| corpus | gcc 4.2.4's own `gcc.c-torture/execute` programs, read in place from a gcc source tree: each is built by both compilers, linked with a small C library (`exec/corpus/`) and run; a program counts if the gcc build ends with `main` returning 0 | **pass [emulator]** with the known list: of 896 counted programs, 849 pass at `-O0` and 858 at `-O1`, `-O2` and `-Os`; every failure has a named reason (see "gcc's own test programs") |
+| corpus | gcc 4.2.4's own `gcc.c-torture/execute` programs, read in place from a gcc source tree: each is built by both compilers, linked with a small C library (`exec/corpus/`) and run; a program counts if the gcc build ends with `main` returning 0 | **pass [emulator]** with the known list: of 896 counted programs, 853 pass at `-O0` and 859 at `-O1`, `-O2` and `-Os`; every failure has a named reason (see "gcc's own test programs") |
 | slots | Where each argument word goes (`exec/slots/`): 111 generated signatures, 521 argument words, the six argument registers and 24 stack words recorded at the call and compared with the rule below | **pass [emulator]**: 0 mismatches for gcc and for clang at `-O0`, `-O1`, `-O2`, `-Os` |
 
-Outside the ladder, seventeen more pairs in `exec/extra/` pass **[emulator]**
+Outside the ladder, eighteen more pairs in `exec/extra/` pass **[emulator]**
 at all four levels: software floating point through the runtime's routines,
 64-bit variable shifts, compares and selects, a dense switch, computed goto,
 bit-fields and narrow members, a call to a gcc-built variadic function,
@@ -74,10 +75,16 @@ structs and arrays shared between the two compilers (`ns`), and `va_arg` as
 an IR instruction (`vi`, where `llc` is given `vi.ll` in place of Clang's
 output); and, new in the fourth round, inline assembly with register,
 immediate and memory operands, in/out operands, named registers and a
-clobber list (`ia`, 9 reports).
+clobber list (`ia`, 9 reports); and, new in the fifth round, `alloca` and
+variable-length arrays (`al`, 18 reports: two blocks alive together, calls
+with stack arguments after an allocation, incoming stack arguments read
+after one, an array per loop iteration whose space is given back, recursion,
+a variadic function, a struct return, 64-bit elements, a fixed frame of 12 KB
+beside the array, and a gcc-built caller and callee that have frame pointers
+of their own).
 
 The runner also has a self-check (`--self-check`: both halves built by gcc, at
-`-O1` and `-O2`); rungs 1, 2a, 2b, 4, 5 and the seventeen pairs pass it, so the
+`-O1` and `-O2`); rungs 1, 2a, 2b, 4, 5 and the eighteen pairs pass it, so the
 C tests do not depend on the optimisation level.
 
 ### Running it
@@ -99,7 +106,7 @@ The corpus rung takes the directory and the flags as well:
       --corpus-tst-flags "-Wno-int-conversion -Wno-return-mismatch -Wno-incompatible-pointer-types" \
       --corpus-known exec/corpus/gcc-4.2.4-execute.known --lib1-skip "modsi3|unord" --jobs 3 corpus
 
-Text tests: `llvm-lit llvm/test/CodeGen/Metag` (13 of 13 pass). The three Clang
+Text tests: `llvm-lit llvm/test/CodeGen/Metag` (14 of 14 pass). The three Clang
 tests and the driver test were checked by running their RUN lines by hand
 (`clang -cc1 -triple metag …` into `FileCheck`, `-fsyntax-only -verify`, and
 `clang --target=metag -###` into `FileCheck`); all pass. Clang's
@@ -109,7 +116,8 @@ own test suite is not configured in this build (`CLANG_INCLUDE_TESTS=OFF`).
 driver now has a toolchain for the target with these defaults:
 
 - plain `char` is unsigned, as in the reference compiler's ABI;
-- no frame pointer;
+- no frame pointer (the option is about keeping one everywhere; a function
+  with `alloca` or a variable-length array has one regardless);
 - no integrated assembler: `clang -c` writes assembly and runs
   `metag-linux-as`, looked for in `-B` directories, beside `clang` and on
   `PATH` (if it is missing the error names it);
@@ -130,23 +138,29 @@ them Clang assumes a hosted C library.
 
 ## Failures, each with its smallest source
 
-One pair is left in `exec/gaps/` (run it with the rung name `gaps`); the
-corpus adds two more limits of the backend, listed after it.
+`exec/gaps/` (rung name `gaps`) is where a failing pair is kept; there is
+none at present. What is left are two limits of the backend that the corpus
+met.
 
-**1. A variable-length array or `alloca`: compile-time fatal error** (`Metag:
-variable-sized stack objects are not supported`).
-
-    int vla(int n) { int a[n]; int i, s = 0; for (i = 0; i < n; i++) a[i] = i * i;
-      for (i = 0; i < n; i++) s += a[i]; return s; }
-
-**2. A stack frame of more than 64K: compile-time fatal error**, by design
+**1. A stack frame of more than 64K: compile-time fatal error**, by design
 (7 corpus programs, 5 of them only at `-O0`).
 
-**3. An argument of more than 4096 bytes passed by value: compile error**
+**2. An argument of more than 4096 bytes passed by value: compile error**
 (3 corpus programs). gcc copies such a struct into the argument area; here
 Clang's expansion of it into words made the optimiser run out of memory
 (several gigabytes for a 256 KB struct), so it is refused until the copy is
 done as a block.
+
+### Fixed in the fifth round
+
+**A variable-length array or `alloca` was a compile-time fatal error** (the
+old failure 1). `extra/al` now passes at all four levels and in the
+self-check, and the four corpus programs that waited on it pass.
+
+    int vla(int n) { int a[n]; int i, s = 0; for (i = 0; i < n; i++) a[i] = i * i;
+      for (i = 0; i < n; i++) s += a[i]; return s; }
+
+How it is done is under "The upward-growing stack" below.
 
 ### Fixed in the fourth round
 
@@ -155,7 +169,7 @@ done as a block.
 | Inline assembly with a register constraint was a compile error (the old failure 2) | `__asm__("ADD %0, %1, #5" : "=r"(r) : "r"(a));` | `extra/ia` passes: `r`, `i`, `m`, in/out operands, `{D0.5}`-style named registers, clobbers |
 | `__builtin_return_address(0)` and `__builtin_frame_address(0)` stopped the compiler | `void *f(void) { return __builtin_return_address(0); }` | compile and run (`return-address.ll`); a depth other than 0 gives 0 |
 | A comparison of vector types stopped the compiler | `typedef int v4 __attribute__((vector_size(16))); v4 f(v4 a, v4 b) { return a < b; }` | expanded element by element (`vector.ll`) |
-| Clang ran out of memory on a very large struct by value | `struct S { char c[262144]; }; void g(struct S); void f(struct S *p) { g(*p); }` | a compile error (failure 3) |
+| Clang ran out of memory on a very large struct by value | `struct S { char c[262144]; }; void g(struct S); void f(struct S *p) { g(*p); }` | a compile error (failure 2) |
 | `__attribute__((aligned))` without a value meant 16 bytes | `struct A { char c; int x __attribute__((aligned)); };` | 8, as in gcc: same layout |
 | A comparison against a NaN gave a wrong answer | `int f(double a, double b) { return a < b; }` with a NaN | the compiler was right: the reference library's `__unordsf2` and `__unorddf2` are stubs that return without a result, and gcc's own code never calls them. The test runtime has real ones (`exec/support.c`) |
 | `_BitInt` was refused | `unsigned _BitInt(128) x;` | accepted (libc++ headers use it) |
@@ -201,7 +215,7 @@ No case measured in this round still differs. What was **not** measured:
 - **A struct of more than 40 words by value against gcc, word for word.**
   40 words (`rung4`, `a_w40`, `r_w40`) is the largest compared slot by slot;
   the corpus has larger ones that pass within one compiler, and anything over
-  4096 bytes is refused (failure 3).
+  4096 bytes is refused (failure 2).
 - **Transparent unions and vector types** (`__attribute__((transparent_union))`,
   `vector_size`) as arguments between the two compilers.
 - **`va_arg` of a struct as an IR instruction.** Clang expands `va_arg`
@@ -240,8 +254,8 @@ array where a pointer to its element is wanted).
 | | `-O0` | `-O1` | `-O2` | `-Os` |
 |---|---:|---:|---:|---:|
 | `execute`: counted (the gcc build ends with 0) | 896 | 896 | 896 | 896 |
-| pass | 849 | 858 | 858 | 858 |
-| fail, all on the known list | 47 | 38 | 38 | 38 |
+| pass | 853 | 859 | 859 | 859 |
+| fail, all on the known list | 43 | 37 | 37 | 37 |
 | `execute/ieee`: counted | 39 | 39 | 39 | 39 |
 | pass | 37 | 39 | 39 | 39 |
 | fail, all on the known list | 2 | 0 | 0 | 0 |
@@ -258,7 +272,6 @@ The failures by reason (`exec/corpus/gcc-4.2.4-execute.known` has the names):
 | A nested function: Clang does not accept the extension | 23 |
 | **Backend:** a stack frame of more than 64K (5 only at `-O0`) | 7 |
 | A variable-length array inside a struct: Clang does not accept the extension | 4 |
-| **Backend:** `alloca` or a variable-length array (3 only at `-O0`, where the others are folded away) | 4 |
 | **Backend:** an argument of more than 4096 bytes by value | 3 |
 | `__builtin_setjmp`/`__builtin_longjmp`: not supported for the target | 1 |
 | An array whose element size is not a multiple of its alignment: Clang rejects the type | 1 |
@@ -390,7 +403,8 @@ D1RtP (nothing is pushed by the call).
 - Prologue: `ADD A0StP, A0StP, #size`; epilogue: `SUB A0StP, A0StP, #size`.
   Leaf functions with no stack objects have neither.
 - Every local, spill slot and saved register is addressed at a **negative
-  offset from A0StP** (`[A0StP+#-n]`). There is no frame pointer.
+  offset from A0StP** (`[A0StP+#-n]`). There is no frame pointer, except in
+  a function that allocates at run time (below).
 - Incoming stack arguments are fixed objects below the entry stack pointer:
   the seventh argument word is at entry A0StP − 4, the eighth at − 8, and so
   on. Outgoing ones are written to the same places at the top of the caller's
@@ -405,6 +419,32 @@ D1RtP (nothing is pushed by the call).
 
 Checked by rung 2a in both call directions, including a 10,000-byte frame,
 recursion, ten-argument calls and callbacks.
+
+**Allocations of run-time size (fifth round).** A function with `alloca`
+or a variable-length array, and only such a function, gets a frame pointer:
+
+- On entry it raises A0StP by the fixed frame, stores the caller's A0FrP in a
+  slot of that frame and sets A0FrP to the entry value of A0StP. Everything
+  in the fixed frame, and the incoming stack arguments below it, is
+  addressed from A0FrP. A0FrP is callee-saved in the reference compiler's
+  code too.
+- An allocation hands out the space from the present A0StP upwards and then
+  moves A0StP past it (size rounded to 8; a block that wants more alignment
+  than 8 starts at the next such boundary). The block is not touched until
+  A0StP has moved, so the rule that nothing live is at or above A0StP holds.
+  The reference compiler allocates the same way.
+- Such a function reserves no outgoing-argument area. A call with stack
+  arguments raises A0StP by their size, stores them as the topmost words
+  and lowers A0StP after the call, so the arguments are where the callee
+  expects them whatever has been allocated.
+- `llvm.stacksave` and `llvm.stackrestore` (a variable-length array in a
+  loop or an inner block) copy A0StP out and back.
+- On return it sets A0StP from A0FrP, reloads the caller's A0FrP and drops
+  the fixed frame.
+
+Not exercised: the scratch-register path for a frame-pointer slot more than
+8 KB below the top of the fixed frame (the slot is created last, so it has
+always been the topmost word in what was compiled).
 
 ### The data-unit restriction
 
@@ -562,24 +602,21 @@ wants `<fenv.h>`).
 
 In the order that would unblock real code soonest:
 
-1. **Variable-sized stack objects** (failure 1): a frame pointer in A0FrP.
-   It is the one thing ordinary C still cannot do; four corpus programs and
-   the gap pair wait on it.
-2. **Code size.** 1.60 times gcc over an existing code base is more than a
+1. **Code size.** 1.60 times gcc over an existing code base is more than a
    flash-limited product can absorb, and it comes before speed (1.20 on the
    kernels): flag-setting arithmetic and add with carry, post-increment and
    register-indexed addressing, the D1 and address units as allocatable
    classes, jump tables, then hardware loops and MiniM.
-3. **Large objects:** frames over 64K and arguments over 4096 bytes by value
-   (failures 2 and 3).
-4. **A runtime library for Clang-built code:** NaN comparisons, 64-bit and
+2. **Large objects:** frames over 64K and arguments over 4096 bytes by value
+   (failures 1 and 2).
+3. **A runtime library for Clang-built code:** NaN comparisons, 64-bit and
    complex division, and whatever else Clang calls that gcc 4.2.4 never did.
-5. **libc++ as a rung**, on a chosen C library, with the configuration and
+4. **libc++ as a rung**, on a chosen C library, with the configuration and
    linker script kept in the tree.
-6. **Generated programs** (random C compared between the two compilers) on
+5. **Generated programs** (random C compared between the two compilers) on
    top of the corpus, and more C++ compared with a host build, since C++
    cannot be cross-checked against gcc.
-7. **The port's builtins** that existing sources use (`__builtin_dcache_flush`),
+6. **The port's builtins** that existing sources use (`__builtin_dcache_flush`),
    or a note that inline assembly replaces them.
 
 gcc 4.2.4 remains the only compiler for anything that ships: this backend has
