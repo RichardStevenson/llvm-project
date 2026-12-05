@@ -75,8 +75,10 @@ static ToolChain::RTTIMode CalculateRTTIMode(const ArgList &Args,
       return ToolChain::RM_Disabled;
   }
 
-  // -frtti is default, except for the PS4/PS5 and DriverKit.
-  bool NoRTTI = Triple.isPS() || Triple.isDriverKit();
+  // -frtti is default, except for the PS4/PS5, DriverKit and META (which has
+  // no C++ runtime library to hold the type_info classes).
+  bool NoRTTI = Triple.isPS() || Triple.isDriverKit() ||
+                Triple.getArch() == llvm::Triple::metag;
   return NoRTTI ? ToolChain::RM_Disabled : ToolChain::RM_Enabled;
 }
 
