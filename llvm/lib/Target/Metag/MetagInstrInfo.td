@@ -59,6 +59,15 @@ def MetagSetRpt : SDNode<"MetagISD::SETRPT", SDT_MetagSetRpt,
                          [SDNPHasChain, SDNPSideEffect]>;
 def MetagBrRpt : SDNode<"MetagISD::BRRPT", SDT_MetagBrRpt, [SDNPHasChain]>;
 def MetagBrRptZ : SDNode<"MetagISD::BRRPTZ", SDT_MetagBrRpt, [SDNPHasChain]>;
+// Copies words: destination, source, number of words (at least one), both
+// addresses word-aligned.  The stack part of a large aggregate passed by
+// value goes to its slots this way, inside the call sequence, where a call
+// to memcpy cannot be.
+def SDT_MetagCopyWords : SDTypeProfile<0, 3, [SDTCisVT<0, i32>,
+                                              SDTCisVT<1, i32>,
+                                              SDTCisVT<2, i32>]>;
+def MetagCopyWords : SDNode<"MetagISD::COPY_WORDS", SDT_MetagCopyWords,
+                            [SDNPHasChain, SDNPMayLoad, SDNPMayStore]>;
 
 //===----------------------------------------------------------------------===//
 // Operands and immediates
@@ -518,6 +527,11 @@ def BRRPTZ : MInst<(outs), (ins brtarget:$dst), "BR\t1f\n\tB\t$dst\n1:",
   let Size = 8;
 }
 }
+
+// Becomes a loop: see EmitInstrWithCustomInserter.
+let usesCustomInserter = 1, Defs = [CC], mayLoad = 1, mayStore = 1 in
+def COPYW : MPseudo<(outs), (ins DR:$dst, DR:$src, DR:$n),
+                    [(MetagCopyWords DR:$dst, DR:$src, DR:$n)]>;
 
 // Becomes a conditional branch around a copy.
 let usesCustomInserter = 1, Uses = [CC] in

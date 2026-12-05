@@ -398,9 +398,86 @@ SDValue MetagTargetLowering::lowerSELECT_CC(SDValue Op,
 //             Bcc sinkMBB
 //   copyMBB:  (falls through)
 //   sinkMBB:  dst = phi [t, thisMBB], [f, copyMBB]
+//
+// COPYW (dst, src, n words, n at least one) becomes a loop of word loads and
+// stores with post-increment, counted down in a register:
+//
+//   thisMBB:  ...
+//   loopMBB:  d = phi [dst, thisMBB], [d2, loopMBB]   (also s and c)
+//             v, s2 = GETD [s+#4++]
+//             d2 = SETD [d+#4++], v
+//             c2 = SUBS c, #1
+//             BNE loopMBB
+//   exitMBB:  ...
+// It does not use the hardware loop: TXRPT may be counting a loop around
+// the call.
+static MachineBasicBlock *emitCopyWords(MachineInstr &MI,
+                                        MachineBasicBlock *BB) {
+  MachineFunction *F = BB->getParent();
+  const TargetInstrInfo &TII = *F->getSubtarget().getInstrInfo();
+  MachineRegisterInfo &MRI = F->getRegInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  const TargetRegisterClass *RC = &Metag::DRRegClass;
+
+  const BasicBlock *LLVMBB = BB->getBasicBlock();
+  MachineFunction::iterator It = ++BB->getIterator();
+  MachineBasicBlock *LoopMBB = F->CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *ExitMBB = F->CreateMachineBasicBlock(LLVMBB);
+  F->insert(It, LoopMBB);
+  F->insert(It, ExitMBB);
+
+  ExitMBB->splice(ExitMBB->begin(), BB,
+                  std::next(MachineBasicBlock::iterator(MI)), BB->end());
+  ExitMBB->transferSuccessorsAndUpdatePHIs(BB);
+  BB->addSuccessor(LoopMBB);
+  LoopMBB->addSuccessor(LoopMBB);
+  LoopMBB->addSuccessor(ExitMBB);
+
+  Register D = MRI.createVirtualRegister(RC);
+  Register D2 = MRI.createVirtualRegister(RC);
+  Register S = MRI.createVirtualRegister(RC);
+  Register S2 = MRI.createVirtualRegister(RC);
+  Register C = MRI.createVirtualRegister(RC);
+  Register C2 = MRI.createVirtualRegister(RC);
+  Register V = MRI.createVirtualRegister(RC);
+
+  BuildMI(LoopMBB, DL, TII.get(Metag::PHI), D)
+      .addReg(MI.getOperand(0).getReg())
+      .addMBB(BB)
+      .addReg(D2)
+      .addMBB(LoopMBB);
+  BuildMI(LoopMBB, DL, TII.get(Metag::PHI), S)
+      .addReg(MI.getOperand(1).getReg())
+      .addMBB(BB)
+      .addReg(S2)
+      .addMBB(LoopMBB);
+  BuildMI(LoopMBB, DL, TII.get(Metag::PHI), C)
+      .addReg(MI.getOperand(2).getReg())
+      .addMBB(BB)
+      .addReg(C2)
+      .addMBB(LoopMBB);
+  BuildMI(LoopMBB, DL, TII.get(Metag::GETDpi), V)
+      .addReg(S2, RegState::Define)
+      .addReg(S)
+      .addImm(4);
+  BuildMI(LoopMBB, DL, TII.get(Metag::SETDpi), D2)
+      .addReg(V)
+      .addReg(D)
+      .addImm(4);
+  BuildMI(LoopMBB, DL, TII.get(Metag::SUBriS), C2).addReg(C).addImm(1);
+  BuildMI(LoopMBB, DL, TII.get(Metag::Bcc))
+      .addMBB(LoopMBB)
+      .addImm(MetagCC::NE);
+
+  MI.eraseFromParent();
+  return ExitMBB;
+}
+
 MachineBasicBlock *
 MetagTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *BB) const {
+  if (MI.getOpcode() == Metag::COPYW)
+    return emitCopyWords(MI, BB);
   assert(MI.getOpcode() == Metag::SELECT && "unexpected custom inserter");
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
@@ -446,7 +523,14 @@ namespace {
 struct ArgLoc {
   MCRegister Reg; // valid for a register slot
   int64_t Offset; // otherwise: offset from A0StP at the call
+  // A byval aggregate is one argument for all its slots, First to
+  // First + Words - 1; Offset is then where its first word goes (the place
+  // of its last slot) and Reg is not valid even if some slots are
+  // registers.
+  unsigned First = 0;
+  unsigned Words = 0;
   bool isReg() const { return Reg.isValid(); }
+  bool isByVal() const { return Words != 0; }
 };
 } // end anonymous namespace
 
@@ -487,6 +571,24 @@ static unsigned assignArgSlots(const SmallVectorImpl<ArgT> &Args,
                                SmallVectorImpl<ArgLoc> &Locs) {
   unsigned Slot = 0;
   for (unsigned I = 0, E = Args.size(); I != E;) {
+    if (Args[I].Flags.isByVal()) {
+      // A large aggregate (see MetagABIInfo) arrives as one pointer but
+      // takes the slots its words would: one per word, in reverse order,
+      // ending on an even slot.
+      unsigned W = std::max<unsigned>(
+          1, divideCeil(Args[I].Flags.getByValSize(), 4));
+      if (W > 1)
+        Slot = alignTo(Slot + W, 2) - W;
+      ArgLoc L;
+      L.Reg = MCRegister();
+      L.Offset = slotOffset(Slot + W - 1);
+      L.First = Slot;
+      L.Words = W;
+      Locs.push_back(L);
+      Slot += W;
+      ++I;
+      continue;
+    }
     unsigned N = 1;
     if (Args[I].Flags.isInConsecutiveRegs()) {
       while (I + N < E && !Args[I + N - 1].Flags.isInConsecutiveRegsLast())
@@ -525,6 +627,36 @@ SDValue MetagTargetLowering::LowerFormalArguments(
   unsigned Slots = assignArgSlots(Ins, Locs);
 
   for (unsigned I = 0, E = Ins.size(); I != E; ++I) {
+    if (Locs[I].isByVal()) {
+      // Its words lie in memory order from its last slot upwards.  Those
+      // that came in registers are stored where their slots would be, above
+      // the incoming stack slots (as a variadic function stores its register
+      // slots), so that the whole aggregate is one block of memory; the
+      // value is its address.
+      const ArgLoc &L = Locs[I];
+      unsigned End = L.First + L.Words;
+      int FI = MFI.CreateFixedObject(4 * (uint64_t)L.Words, L.Offset,
+                                     /*IsImmutable=*/false);
+      SDValue FIN = DAG.getFrameIndex(FI, MVT::i32);
+      SmallVector<SDValue, 6> Stores;
+      for (unsigned S = L.First; S < End && S < NumArgRegs; ++S) {
+        unsigned Byte = 4 * (End - 1 - S);
+        Register VReg = MF.addLiveIn(ArgRegs[S], &Metag::DRRegClass);
+        SDValue Word = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+        SDValue Ptr = DAG.getNode(ISD::ADD, DL, MVT::i32, FIN,
+                                  DAG.getConstant(Byte, DL, MVT::i32));
+        Stores.push_back(DAG.getStore(
+            Word.getValue(1), DL, Word, Ptr,
+            MachinePointerInfo::getFixedStack(MF, FI, Byte)));
+      }
+      if (!Stores.empty()) {
+        Stores.push_back(Chain);
+        Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+      }
+      InVals.push_back(FIN);
+      continue;
+    }
+
     SDValue Val;
     if (Locs[I].isReg()) {
       Register VReg = MF.addLiveIn(Locs[I].Reg, &Metag::DRRegClass);
@@ -702,7 +834,6 @@ SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   SDValue Chain = CLI.Chain;
   SDValue Callee = CLI.Callee;
   MachineFunction &MF = DAG.getMachineFunction();
-  MachineFrameInfo &MFI = MF.getFrameInfo();
 
   CLI.IsTailCall = false;
 
@@ -711,36 +842,51 @@ SDValue MetagTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   unsigned NumBytes =
       Slots > NumArgRegs ? alignTo((Slots - NumArgRegs) * 4, 8) : 0;
 
-  // An aggregate that reaches here as byval (Clang passes plain aggregates
-  // as words in the slots instead) is copied into the caller's frame and
-  // its address is passed.
-  SmallVector<SDValue, 4> ByValCopies;
-  for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
-    ISD::ArgFlagsTy Flags = Outs[I].Flags;
-    if (!Flags.isByVal())
-      continue;
-    unsigned Size = Flags.getByValSize();
-    Align Alignment = Flags.getNonZeroByValAlign();
-    int FI = MFI.CreateStackObject(std::max(Size, 4u), Alignment, false);
-    SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
-    Chain = DAG.getMemcpy(Chain, DL, FIPtr, OutVals[I],
-                          DAG.getConstant(Size, DL, MVT::i32), Alignment,
-                          Alignment, /*isVol=*/false, /*AlwaysInline=*/false,
-                          /*CI=*/nullptr, std::nullopt, MachinePointerInfo(),
-                          MachinePointerInfo());
-    ByValCopies.push_back(FIPtr);
-  }
-
   Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
 
   SmallVector<std::pair<MCRegister, SDValue>, 6> RegsToPass;
   SmallVector<SDValue, 8> MemOpChains;
   SDValue StackPtr;
-  unsigned NextByVal = 0;
 
   for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
-    SDValue Arg = Outs[I].Flags.isByVal() ? ByValCopies[NextByVal++]
-                                          : OutVals[I];
+    SDValue Arg = OutVals[I];
+    if (Locs[I].isByVal()) {
+      // An aggregate passed by value (byval: Clang uses it for one of more
+      // than 4096 bytes, see MetagABIInfo) goes into its slots as the array
+      // of its words would: word P in slot First + Words - 1 - P.  The
+      // words in register slots are loaded; the rest are its first words,
+      // copied as a block to the place of its last slot.  The copy is a
+      // loop of its own (COPYW), as a call to memcpy cannot sit inside the
+      // call sequence.
+      const ArgLoc &L = Locs[I];
+      Align A = Outs[I].Flags.getNonZeroByValAlign();
+      if (A < Align(4))
+        reportFatalUsageError(
+            "Metag: a byval argument needs an alignment of at least 4");
+      unsigned End = L.First + L.Words;
+      for (unsigned S = L.First; S < End && S < NumArgRegs; ++S) {
+        unsigned Byte = 4 * (End - 1 - S);
+        SDValue Ptr = DAG.getNode(ISD::ADD, DL, MVT::i32, Arg,
+                                  DAG.getConstant(Byte, DL, MVT::i32));
+        SDValue Word = DAG.getLoad(MVT::i32, DL, Chain, Ptr,
+                                   MachinePointerInfo(),
+                                   commonAlignment(A, Byte));
+        MemOpChains.push_back(Word.getValue(1));
+        RegsToPass.push_back({ArgRegs[S], Word});
+      }
+      if (End > NumArgRegs) {
+        unsigned OnStack = End - std::max(L.First, NumArgRegs);
+        if (!StackPtr.getNode())
+          StackPtr = DAG.getCopyFromReg(Chain, DL, Metag::A0StP, MVT::i32);
+        SDValue Dst = DAG.getNode(ISD::ADD, DL, MVT::i32, StackPtr,
+                                  DAG.getSignedConstant(L.Offset, DL,
+                                                        MVT::i32));
+        MemOpChains.push_back(
+            DAG.getNode(MetagISD::COPY_WORDS, DL, MVT::Other, Chain, Dst, Arg,
+                        DAG.getConstant(OnStack, DL, MVT::i32)));
+      }
+      continue;
+    }
     if (Locs[I].isReg()) {
       RegsToPass.push_back({Locs[I].Reg, Arg});
       continue;

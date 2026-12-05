@@ -15,7 +15,9 @@
 //    one slot a word, the words in reverse order, and ends on an even slot;
 //    on the stack that is its memory image on an 8-byte boundary.  The
 //    backend does the placement: here the aggregate becomes an array of
-//    words.
+//    words, or, above 4096 bytes, a byval pointer that the backend puts
+//    into the same slots (an array of so many values is no way to carry
+//    kilobytes).
 //  * An aggregate of at most eight bytes is returned in D0Re0 (first word)
 //    and D1Re0 (second word); a larger one through a hidden pointer that
 //    takes the first slot.
@@ -74,15 +76,16 @@ ABIArgInfo MetagABIInfo::classifyArgumentType(QualType Ty) const {
   uint64_t Words = (getContext().getTypeSize(Ty) + 31) / 32;
   if (Words <= 1)
     return ABIArgInfo::getDirect(Word);
-  // Each word is a value of its own on the way to its slot, which is no way
-  // to carry kilobytes: say so, where the reference compiler copies them.
+  // Each word of an array is a value of its own on the way to its slot,
+  // which is no way to carry kilobytes.  A larger aggregate goes as byval:
+  // the same slots, but the backend copies the stack part as a block, as
+  // the reference compiler does.  The backend's block starts on an 8-byte
+  // boundary; a type aligned more than that is realigned by the callee.
   if (Words > 1024) {
-    DiagnosticsEngine &Diags = CGT.getCGM().getDiags();
-    Diags.Report(Diags.getCustomDiagID(
-        DiagnosticsEngine::Error,
-        "an argument of more than 4096 bytes passed by value is not "
-        "supported for this target"));
-    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+    CharUnits Align = CharUnits::fromQuantity(8);
+    return ABIArgInfo::getIndirect(
+        Align, getDataLayout().getAllocaAddrSpace(), /*ByVal=*/true,
+        /*Realign=*/getContext().getTypeAlignInChars(Ty) > Align);
   }
   return ABIArgInfo::getDirect(llvm::ArrayType::get(Word, Words));
 }
@@ -111,7 +114,10 @@ RValue MetagABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
     return Slot.asRValue();
 
   CGBuilderTy &Builder = CGF.Builder;
-  bool IsIndirect = classifyArgumentType(Ty).isIndirect();
+  // A byval aggregate lies in the slots like any other: not through a
+  // pointer.
+  ABIArgInfo AI = classifyArgumentType(Ty);
+  bool IsIndirect = AI.isIndirect() && !AI.getIndirectByVal();
   TypeInfoChars Info = getContext().getTypeInfoInChars(Ty);
   CharUnits Word = CharUnits::fromQuantity(4);
   CharUnits Size = IsIndirect ? Word : Info.Width.alignTo(Word);
