@@ -30,15 +30,10 @@ nestfunc-5 all a nested function: Clang does not accept the extension
 pr22061-3 all a nested function: Clang does not accept the extension
 pr22061-4 all a nested function: Clang does not accept the extension
 pr24135 all a nested function: Clang does not accept the extension
-memcpy-1 all BACKEND: a stack frame of more than 64K
-multi-ix all BACKEND: a stack frame of more than 64K
 20020412-1 all a variable-length array inside a struct: Clang does not accept the extension
 20040308-1 all a variable-length array inside a struct: Clang does not accept the extension
 20040423-1 all a variable-length array inside a struct: Clang does not accept the extension
 20041218-2 all a variable-length array inside a struct: Clang does not accept the extension
-pr20621-1 all BACKEND: an argument of more than 4096 bytes passed by value
-pr23135 all BACKEND: an argument of more than 4096 bytes passed by value
-pr28982b all BACKEND: an argument of more than 4096 bytes passed by value
 20031003-1 -O0 float to int conversion out of range (undefined): gcc folds it to INT_MAX even at -O0, Clang folds it to poison
 990208-1 -O1,-O2,-Os,-Oz expects two inlined copies of a function to have different label addresses; LLVM does not inline a function whose label address is taken, so both callers store the one address (the same on x86-64)
 bitfld-3 all gcc computes in the width of a bit-field wider than int, Clang in unsigned long long
