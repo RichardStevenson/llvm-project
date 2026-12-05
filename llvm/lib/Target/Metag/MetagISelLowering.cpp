@@ -137,6 +137,10 @@ SDValue MetagTargetLowering::LowerOperation(SDValue Op,
   }
   case ISD::DYNAMIC_STACKALLOC:
     report_fatal_error("Metag: variable-sized stack objects are not supported");
+  case ISD::RETURNADDR:
+    return lowerRETURNADDR(Op, DAG);
+  case ISD::FRAMEADDR:
+    return lowerFRAMEADDR(Op, DAG);
   default:
     llvm_unreachable("unexpected operation to lower");
   }
@@ -434,6 +438,32 @@ SDValue MetagTargetLowering::LowerFormalArguments(
   }
 
   return Chain;
+}
+
+// The return address of this function is what D1RtP held on entry.  Nothing
+// links one frame to the next, so an outer frame has no answer: null.
+SDValue MetagTargetLowering::lowerRETURNADDR(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  if (Op.getConstantOperandVal(0) != 0)
+    return DAG.getConstant(0, DL, MVT::i32);
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setReturnAddressIsTaken(true);
+  Register VReg = MF.addLiveIn(Metag::D1RtP, &Metag::GPRRegClass);
+  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, VReg, MVT::i32);
+}
+
+// The frame address is the stack pointer on entry: the lowest address of
+// the frame, since the stack grows upwards.
+SDValue MetagTargetLowering::lowerFRAMEADDR(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  if (Op.getConstantOperandVal(0) != 0)
+    return DAG.getConstant(0, DL, MVT::i32);
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setFrameAddressIsTaken(true);
+  int FI = MF.getFrameInfo().CreateFixedObject(4, 0, true);
+  return DAG.getFrameIndex(FI, MVT::i32);
 }
 
 // va_list is one pointer.  It starts one word above the first unnamed slot;
