@@ -1,6 +1,6 @@
 # Imagination META backend: status
 
-Measured 2026-12-05 (fifth round the same day). Everything marked **[emulator]** was run in a META core
+Measured 2026-12-05 (sixth round the same day). Everything marked **[emulator]** was run in a META core
 emulator (a QEMU build with a META 2.1 core model, no network); nothing here
 ran on hardware.
 
@@ -9,7 +9,7 @@ ran on hardware.
 | | |
 |---|---|
 | LLVM | 23.1.7, tag `llvmorg-23.1.7` (commit `6532c2154`), shallow clone |
-| Branch | `metag/23.1.7`; tags `rung-0` … `rung-6` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the end of the second round, `cxx-runtime` the third, `gcc-corpus` the fourth, `alloca` the commit this report describes |
+| Branch | `metag/23.1.7`; tags `rung-0` … `rung-6` mark the commit at which each rung first passed, `abi-gcc-4.2.4` the end of the second round, `cxx-runtime` the third, `gcc-corpus` the fourth, `alloca` the fifth, `code-size` the commit this report describes |
 | Triple | `metag` (`llc -mtriple=metag`, `clang --target=metag`) |
 | Output | assembly text only, for the existing GNU assembler (binutils 2.30 `metag-linux-as`) and linker |
 | Build | `-DLLVM_TARGETS_TO_BUILD="" -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Metag -DLLVM_ENABLE_PROJECTS=clang` |
@@ -19,11 +19,11 @@ Size of the new target, in lines:
 | Part | Files | Lines |
 |---|---:|---:|
 | Edits to existing LLVM, Clang and libc++ files (triple, data layout, runtime-library entry, build lists, Clang target table, Clang ABI hook-up, record layout, driver defaults, header search, one libc++ struct) | 18 | 62 added, 4 removed |
-| Backend, `llvm/lib/Target/Metag/` (TableGen 450, C++ 2,615, CMake 88) | 36 | 3,153 |
+| Backend, `llvm/lib/Target/Metag/` (TableGen 553, C++ 3,414, CMake 89) | 37 | 4,056 |
 | Clang target, `clang/lib/Basic/Targets/Metag.{h,cpp}` | 2 | 115 |
 | Clang ABI description, `clang/lib/CodeGen/Targets/Metag.cpp` | 1 | 148 |
 | Clang driver toolchain, `clang/lib/Driver/ToolChains/Metag.{h,cpp}` | 2 | 206 |
-| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 14 | 1,092 |
+| Text tests, `llvm/test/CodeGen/Metag/*.ll` | 15 | 1,281 |
 | Clang tests, `clang/test/{CodeGen/metag-abi.c,CodeGen/metag-large-arg.c,Sema/metag-record-layout.c,Driver/metag-toolchain.c}` | 4 | 176 |
 | Execution tests and runner, `llvm/test/CodeGen/Metag/exec/` (of which the C++ runtime `cxxrt.c` is 185) | 65 | 4,498 |
 
@@ -37,10 +37,12 @@ global objects, local statics and the heap needs at run time; and, since the
 fourth round, inline assembly with operands, `__builtin_return_address(0)`
 and `__builtin_frame_address(0)`, and comparisons of vector types (expanded
 element by element); and, since the fifth round, `alloca` and variable-length
-arrays, for which a function gets a frame pointer. There is no
-MiniM, conditional execution, hardware loop, DSP form,
-64-bit paired access, object-file writer, debug information or performance
-work.
+arrays, for which a function gets a frame pointer; and, since the sixth
+round, what was needed to bring code size close to the reference compiler's:
+registers saved as 64-bit pairs, flag-setting and conditional instructions
+and results made in D1 registers, all three put in by a late pass. There is
+no MiniM, hardware loop, DSP form, object-file writer or debug information,
+and no work on speed as such.
 
 ## The ladder
 
@@ -106,7 +108,7 @@ The corpus rung takes the directory and the flags as well:
       --corpus-tst-flags "-Wno-int-conversion -Wno-return-mismatch -Wno-incompatible-pointer-types" \
       --corpus-known exec/corpus/gcc-4.2.4-execute.known --lib1-skip "modsi3|unord" --jobs 3 corpus
 
-Text tests: `llvm-lit llvm/test/CodeGen/Metag` (14 of 14 pass). The three Clang
+Text tests: `llvm-lit llvm/test/CodeGen/Metag` (15 of 15 pass). The three Clang
 tests and the driver test were checked by running their RUN lines by hand
 (`clang -cc1 -triple metag …` into `FileCheck`, `-fsyntax-only -verify`, and
 `clang --target=metag -###` into `FileCheck`); all pass. Clang's
@@ -312,11 +314,81 @@ The cache-flush instruction the builtin stands for can be written as inline
 assembly (`"DCACHE [%0],%1"`), which this compiler assembles to the same
 instruction.
 
-Code size, `.text` over the 138 files: gcc 539,044 bytes, Clang 864,768,
-**ratio 1.60**. Over the 116 files of more than 500 bytes the ratio per file
-runs from 1.02 to 3.98 with a median of 1.39; Clang is smaller in 5 files.
-The largest growth is in one file of long string-handling functions (38,240
-to 108,304 bytes, 2.83). None of this code was run.
+Code size has its own section, next. None of this code was run.
+
+## Code size against gcc 4.2.4
+
+`.text` over the 138 files both compilers accept. gcc is at each file's own
+level throughout (`-O1` for nearly all, `-O2` or `-O3` for a few) and comes
+to 539,044 bytes. Clang's bytes, and the ratio to gcc's:
+
+| Clang at | fifth round | registers saved as pairs | and symbol offsets | and the late rewrites (now) |
+|---|---:|---:|---:|---:|
+| each file's own level | 864,768 (1.60) | 849,716 (1.58) | | 811,060 (1.50) |
+| `-Os` | 644,128 (1.19) | 627,592 (1.16) | | 594,616 (1.10) |
+| `-Oz` | 596,420 (1.11) | 578,572 (1.07) | 570,720 (1.06) | **547,048 (1.01)** |
+
+Two findings.
+
+**The level matters more than the backend did.** Most of the 1.60 measured
+in the fourth round was Clang's `-O1` doing more than gcc 4.2.4's `-O1`
+(inlining and duplicated code): the same compiler, unchanged, gave 1.19 at
+`-Os` and 1.11 at `-Oz`. Code that has to fit should be built by Clang at
+`-Oz` or `-Os`, whatever level gcc builds it at. The price in speed, on the
+kernels: `-Oz` executes 8 % more instructions than `-O2` (31,939,000 against
+29,570,000) for 5 % less code (4,028 bytes against 4,224).
+
+**With four changes the backend is within 2 % of gcc at `-Oz`** (1.01), where
+it was 11 % larger:
+
+1. *Callee-saved registers as pairs.* The reference compiler pushes D0.n
+   with D1.n as one 64-bit store, several pairs with one `MSETL`, and loads
+   them back the same way. This backend now does the same (see "The
+   upward-growing stack"); before, it saved each register with its own
+   `SETD`.
+2. *A symbol plus an offset stays an addition.* `&obj.field` used to become
+   one relocated constant per field, two instructions each. The address of
+   `obj` is now one value that the fields are reached from by the offset in
+   the load or store, so accesses to one object share a register.
+3. *Flags from the operation itself.* A late pass
+   (`MetagPeephole.cpp`, run on the finished code of each function) turns an
+   operation whose result is compared with zero, when only "equal" or "not
+   equal" is asked, into its flag-setting form (`ANDS`, `SUBS`, …), and an
+   AND made only for the test into `TST`.
+4. *Conditional instructions, and values made where they are wanted.* The
+   same pass turns a branch around one register copy into a conditional
+   `MOV`, and around one constant load into a conditional `ADD` or `SUB`
+   when the register holds a constant at most 255 away (a truth value is
+   `MOV #1` and `SUBcc #1`). And a value made in a D0 register only to be
+   copied into a D1 argument register is made there: constants, addresses
+   of symbols and locals, and loads, which all exist with a D1 destination.
+
+Per file at `-Oz`, over the 116 files of more than 500 bytes: the ratio
+runs from 0.60 to 1.42 with a median of 1.04, and Clang is smaller in 34
+files. LLVM's machine-code verifier (`-verify-machineinstrs`) passes on all
+138 files at `-Os` with every change in.
+
+What is left, from counting instructions in the two compilers' assembly at
+`-Oz` (gcc 134,761, Clang 136,762, ratio 1.01):
+
+- Clang has 3,432 more `SETD` and 3,134 more `GETD`: values kept on
+  the stack, because eight registers are allocated where gcc uses both data
+  units. This is the largest remaining difference and needs the D1 unit as
+  an allocatable class.
+- gcc uses forms this backend does not have: 64-bit `GETL`/`SETL` for data
+  as well as for saved registers (2,919 `GETL` in all against 1,036), `MIN`
+  and `MAX` (226 and 170), the hardware loop (770 `BR`), and conditional
+  forms of more operations.
+- Clang's code has 2,024 fewer `CALLR` and 254 fewer returns.
+
+At `-Os` and at the files' own levels most of the remaining difference is
+what the optimiser chooses to do, not how the backend writes it.
+
+The whole gate was run with every change in: the ladder, the corpus (every
+count as before), the self-check and the text tests. In that run the
+gcc-built reference image of rung 1 ran into the time limit at `-O1` and
+`-O2`, while all four levels were starting at once; rung 1 passes at both
+levels when run again on its own.
 
 ## Rung-2 kernels against gcc 4.2.4
 
@@ -327,70 +399,70 @@ known length (3,000,001 and 12,000,001 instructions, both read back as exactly
 1,000 instructions a tick, in both images). Counts are therefore rounded to
 1,000, which is coarse for the shortest kernels. Each count includes the same
 gcc-built driver around the kernel. Bytes are the size of each function.
-The table was measured again after the second round (structs, record layout,
-variadic functions) and the third (driver defaults, among them no frame
-pointer): every total is unchanged.
+The table is as measured in the sixth round; before it the totals had not
+moved since the first (1.20 at every level above `-O0`).
 
 | id | kernel | checksum (both) | gcc -O2 instr | clang -O2 instr | ratio | gcc -O1 instr | clang -Os instr | gcc -O2 bytes | clang -O2 bytes | clang -Os bytes |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 0 | `k_empty` | 2eab2616 | 1,000,000 | 1,200,000 | 1.20 | 1,000,000 | 1,200,000 | 56 | 48 | 48 |
-| 1 | `k_mul32` | 24684761 | 800,000 | 2,400,000 | 3.00 | 800,000 | 2,200,000 | 56 | 124 | 116 |
-| 2 | `k_mul64` | b8e887bc | 1,160,000 | 1,220,000 | 1.05 | 1,160,000 | 1,220,000 | 132 | 136 | 136 |
-| 3 | `k_mulhi` | 7f381e39 | 1,200,000 | 1,200,000 | 1.00 | 1,150,000 | 1,200,000 | 168 | 192 | 192 |
-| 4 | `k_div` | b5c36271 | 3,458,000 | 3,498,000 | 1.01 | 3,438,000 | 3,498,000 | 144 | 132 | 132 |
-| 5 | `k_div10` | 70c5dc05 | 4,039,000 | 4,039,000 | 1.00 | 4,039,000 | 4,039,000 | 120 | 104 | 104 |
-| 6 | `k_shift` | 00000000 | 2,000,000 | 2,000,000 | 1.00 | 2,200,000 | 2,000,000 | 88 | 68 | 68 |
-| 7 | `k_add64` | eaf9c421 | 1,300,000 | 1,700,000 | 1.31 | 1,100,000 | 1,700,000 | 92 | 132 | 124 |
-| 8 | `k_branch` | f0a247c2 | 1,400,000 | 1,900,000 | 1.36 | 1,200,000 | 1,900,000 | 52 | 104 | 104 |
-| 9 | `k_call` | 00051540 | 900,000 | 900,000 | 1.00 | 900,000 | 900,000 | 64 | 72 | 72 |
-| 10 | `k_ldb` | 018de586 | 820,000 | 1,229,000 | 1.50 | 820,000 | 1,229,000 | 72 | 100 | 96 |
-| 11 | `k_stb` | 000000ff | 1,229,000 | 1,434,000 | 1.17 | 1,025,000 | 1,434,000 | 88 | 108 | 108 |
-| 12 | `k_ldw` | 0d0d9000 | 616,000 | 1,230,000 | 2.00 | 615,000 | 1,229,000 | 68 | 100 | 96 |
-| 13 | `k_stw` | 000007ff | 615,000 | 1,434,000 | 2.33 | 616,000 | 1,434,000 | 80 | 116 | 116 |
-| 14 | `k_memcpy` | 965c8068 | 48,000 | 64,000 | 1.33 | 48,000 | 65,000 | 44 | 52 | 52 |
-| 15 | `k_memset` | 26471e03 | 22,000 | 43,000 | 1.95 | 22,000 | 43,000 | 48 | 44 | 44 |
-| 16 | `k_copyw` | 61750d77 | 14,000 | 15,000 | 1.07 | 14,000 | 14,000 | 100 | 128 | 128 |
-| 17 | `k_setw` | fbf2252d | 12,000 | 12,000 | 1.00 | 11,000 | 13,000 | 76 | 76 | 76 |
-| 18 | `k_fadd` | 447a3e7d | 243,000 | 250,000 | 1.03 | 244,000 | 255,000 | 104 | 116 | 116 |
-| 19 | `k_fmul` | 41958f72 | 205,000 | 201,000 | 0.98 | 204,000 | 207,000 | 124 | 132 | 132 |
-| 20 | `k_fdiv` | 3ec0e9b7 | 200,000 | 199,000 | 0.99 | 200,000 | 201,000 | 124 | 132 | 132 |
-| 21 | `k_dadd` | 15d188df | 224,000 | 241,000 | 1.08 | 225,000 | 247,000 | 132 | 184 | 172 |
-| 22 | `k_dmul` | 33450400 | 210,000 | 210,000 | 1.00 | 209,000 | 212,000 | 164 | 228 | 216 |
-| 23 | `k_mac` | ae41398c | 512,000 | 554,000 | 1.08 | 512,000 | 553,000 | 180 | 224 | 216 |
-| 24 | `k_fir` | 02f227d8 | 453,000 | 559,000 | 1.23 | 455,000 | 558,000 | 148 | 212 | 204 |
-| 25 | `k_fill565` | d37fc000 | 9,000 | 15,000 | 1.67 | 8,000 | 16,000 | 36 | 40 | 36 |
-| 26 | `k_blit565` | 7ff5a200 | 10,000 | 18,000 | 1.80 | 10,000 | 21,000 | 32 | 48 | 44 |
-| 27 | `k_crc32` | 5373c85b | 81,000 | 101,000 | 1.25 | 89,000 | 118,000 | 168 | 180 | 212 |
-| 28 | `k_mix` | fff82f2f | 32,000 | 36,000 | 1.12 | 23,000 | 37,000 | 108 | 124 | 120 |
-| 29 | `k_sha256` | c481b26b | 582,000 | 632,000 | 1.09 | 563,000 | 649,000 | 716 | 856 | 832 |
-| 30 | `k_mix2` | fff82f2f | 23,000 | 36,000 | 1.57 | 22,000 | 37,000 | 72 | 124 | 120 |
-| 31 | `k_fill565u` | c19f781f | 7,000 | 7,000 | 1.00 | 7,000 | 8,000 | 100 | 92 | 92 |
-| 32 | `k_div10m` | a0bb1418 | 2,500,000 | 2,600,000 | 1.04 | 2,500,000 | 2,600,000 | 144 | 168 | 168 |
-| | **all** | | 25,924,000 | 31,177,000 | 1.20 | 25,429,000 | 31,037,000 | 3900 | 4696 | 4624 |
+| 1 | `k_mul32` | 24684761 | 800,000 | 2,200,000 | 2.75 | 800,000 | 1,800,000 | 56 | 116 | 100 |
+| 2 | `k_mul64` | b8e887bc | 1,160,000 | 1,220,000 | 1.05 | 1,160,000 | 1,220,000 | 132 | 112 | 112 |
+| 3 | `k_mulhi` | 7f381e39 | 1,200,000 | 1,150,000 | 0.96 | 1,150,000 | 1,150,000 | 168 | 172 | 172 |
+| 4 | `k_div` | b5c36271 | 3,458,000 | 3,478,000 | 1.01 | 3,438,000 | 3,478,000 | 144 | 108 | 108 |
+| 5 | `k_div10` | 70c5dc05 | 4,039,000 | 4,019,000 | 1.00 | 4,039,000 | 4,019,000 | 120 | 76 | 76 |
+| 6 | `k_shift` | 00000000 | 2,000,000 | 1,800,000 | 0.90 | 2,200,000 | 1,800,000 | 88 | 64 | 64 |
+| 7 | `k_add64` | eaf9c421 | 1,300,000 | 1,600,000 | 1.23 | 1,100,000 | 1,600,000 | 92 | 120 | 108 |
+| 8 | `k_branch` | f0a247c2 | 1,400,000 | 1,500,000 | 1.07 | 1,200,000 | 1,501,000 | 52 | 96 | 88 |
+| 9 | `k_call` | 00051540 | 900,000 | 900,000 | 1.00 | 900,000 | 900,000 | 64 | 60 | 60 |
+| 10 | `k_ldb` | 018de586 | 820,000 | 1,025,000 | 1.25 | 820,000 | 1,024,000 | 72 | 84 | 80 |
+| 11 | `k_stb` | 000000ff | 1,229,000 | 1,433,000 | 1.17 | 1,025,000 | 1,434,000 | 88 | 96 | 96 |
+| 12 | `k_ldw` | 0d0d9000 | 616,000 | 1,024,000 | 1.66 | 615,000 | 1,025,000 | 68 | 84 | 80 |
+| 13 | `k_stw` | 000007ff | 615,000 | 1,435,000 | 2.33 | 616,000 | 1,434,000 | 80 | 104 | 104 |
+| 14 | `k_memcpy` | 965c8068 | 48,000 | 56,000 | 1.17 | 48,000 | 56,000 | 44 | 48 | 48 |
+| 15 | `k_memset` | 26471e03 | 22,000 | 36,000 | 1.64 | 22,000 | 36,000 | 48 | 40 | 40 |
+| 16 | `k_copyw` | 61750d77 | 14,000 | 15,000 | 1.07 | 14,000 | 15,000 | 100 | 116 | 116 |
+| 17 | `k_setw` | fbf2252d | 12,000 | 12,000 | 1.00 | 11,000 | 12,000 | 76 | 76 | 76 |
+| 18 | `k_fadd` | 447a3e7d | 243,000 | 246,000 | 1.01 | 244,000 | 255,000 | 104 | 88 | 92 |
+| 19 | `k_fmul` | 41958f72 | 205,000 | 198,000 | 0.97 | 204,000 | 208,000 | 124 | 104 | 108 |
+| 20 | `k_fdiv` | 3ec0e9b7 | 200,000 | 198,000 | 0.99 | 200,000 | 201,000 | 124 | 104 | 108 |
+| 21 | `k_dadd` | 15d188df | 224,000 | 239,000 | 1.07 | 225,000 | 247,000 | 132 | 152 | 144 |
+| 22 | `k_dmul` | 33450400 | 210,000 | 210,000 | 1.00 | 209,000 | 212,000 | 164 | 188 | 180 |
+| 23 | `k_mac` | ae41398c | 512,000 | 532,000 | 1.04 | 512,000 | 533,000 | 180 | 204 | 196 |
+| 24 | `k_fir` | 02f227d8 | 453,000 | 511,000 | 1.13 | 455,000 | 510,000 | 148 | 196 | 188 |
+| 25 | `k_fill565` | d37fc000 | 9,000 | 12,000 | 1.33 | 8,000 | 16,000 | 36 | 36 | 36 |
+| 26 | `k_blit565` | 7ff5a200 | 10,000 | 17,000 | 1.70 | 10,000 | 21,000 | 32 | 44 | 44 |
+| 27 | `k_crc32` | 5373c85b | 81,000 | 92,000 | 1.14 | 89,000 | 105,000 | 168 | 164 | 188 |
+| 28 | `k_mix` | fff82f2f | 32,000 | 36,000 | 1.12 | 23,000 | 38,000 | 108 | 112 | 108 |
+| 29 | `k_sha256` | c481b26b | 582,000 | 632,000 | 1.09 | 563,000 | 648,000 | 716 | 848 | 808 |
+| 30 | `k_mix2` | fff82f2f | 23,000 | 37,000 | 1.61 | 22,000 | 38,000 | 72 | 112 | 108 |
+| 31 | `k_fill565u` | c19f781f | 7,000 | 7,000 | 1.00 | 7,000 | 7,000 | 100 | 92 | 92 |
+| 32 | `k_div10m` | a0bb1418 | 2,500,000 | 2,500,000 | 1.00 | 2,500,000 | 2,500,000 | 144 | 148 | 148 |
+| | **all** | | 25,924,000 | 29,570,000 | 1.14 | 25,429,000 | 29,243,000 | 3900 | 4212 | 4124 |
 
 Totals for every pairing (instructions executed; `.text` bytes of the kernels
 object):
 
 | | clang `-O0` | clang `-O1` | clang `-O2` | clang `-Os` |
 |---|---:|---:|---:|---:|
-| instructions, against gcc `-O2` (25,924,000) | 58,453,000 (2.25) | 31,200,000 (1.20) | 31,177,000 (1.20) | 31,037,000 (1.20) |
-| instructions, against gcc `-O1` (25,429,000) | 58,452,000 (2.30) | 31,199,000 (1.23) | 31,177,000 (1.23) | 31,037,000 (1.22) |
-| `.text` bytes, against gcc `-O2` (3,912; gcc `-O1` is 3,776) | 6,832 (1.75) | 4,764 (1.22) | 4,708 (1.20) | 4,636 (1.19) |
+| instructions, against gcc `-O2` (25,924,000) | 58,452,000 (2.25) | 29,592,000 (1.14) | 29,570,000 (1.14) | 29,243,000 (1.13) |
+| instructions, against gcc `-O1` (25,429,000) | 58,452,000 (2.30) | 29,594,000 (1.16) | 29,572,000 (1.16) | 29,243,000 (1.15) |
+| `.text` bytes, against gcc `-O2` (3,912; gcc `-O1` is 3,776) | 6,780 (1.73) | 4,228 (1.08) | 4,224 (1.08) | 4,136 (1.06) |
 
-So at `-O2` this backend's code is 20 % larger and executes 20 % more
+So at `-O2` this backend's code is 8 % larger and executes 14 % more
 instructions than gcc 4.2.4 `-O2` over the 33 kernels, with identical
-results. Clang `-O2` also moves 992 more bytes into `.rodata` than gcc does
-(1,280 against 288). The spread is wide: 0.98 to 3.00 a kernel. The worst
-cases show what the deliberately simple design costs:
+results (20 % and 20 % before the sixth round, whose changes were made for
+size and gave this as well). Clang `-O2` also moves 992 more bytes into
+`.rodata` than gcc does (1,280 against 288). The spread is wide: 0.90 to
+2.75 a kernel. The worst cases show what the simple design still costs:
 
-- `k_mul32` (3.00), `k_ldw`, `k_stw` (2.0 to 2.3): gcc uses the hardware loop
-  counter (`TXRPT`/`BR`) and post-increment addressing; here loops count and
-  compare, and a boolean carried round a loop is built with a branch and
-  tested again.
-- `k_add64`, `k_branch`: no flag-setting arithmetic (`ADDS`) and no add with
-  carry; a 64-bit add is two adds, a compare and a branch.
-- `k_ldb`, `k_blit565`, `k_fill565`, `k_mix2`: no post-increment or
-  register-indexed store forms, and only eight allocatable registers.
+- `k_mul32`, `k_ldw`, `k_stw`: gcc uses the hardware loop counter
+  (`TXRPT`/`BR`) and post-increment addressing; here loops count and
+  compare.
+- `k_add64`: no add with carry; a 64-bit add is two adds, a compare and a
+  conditional instruction.
+- `k_ldb`, `k_blit565`, `k_fill565`, `k_mix2`, `k_memset`: no
+  post-increment or register-indexed store forms, and only eight
+  allocatable registers.
 
 ## How the two awkward parts were handled
 
@@ -400,8 +472,9 @@ cases show what the deliberately simple design costs:
 entry A0StP points one past the caller's frame, and the return address is in
 D1RtP (nothing is pushed by the call).
 
-- Prologue: `ADD A0StP, A0StP, #size`; epilogue: `SUB A0StP, A0StP, #size`.
-  Leaf functions with no stack objects have neither.
+- Prologue: the saved registers are pushed, then `ADD A0StP, A0StP, #rest`
+  for locals and outgoing arguments; the epilogue undoes both. Leaf
+  functions with no stack objects have neither.
 - Every local, spill slot and saved register is addressed at a **negative
   offset from A0StP** (`[A0StP+#-n]`). There is no frame pointer, except in
   a function that allocates at run time (below).
@@ -409,8 +482,18 @@ D1RtP (nothing is pushed by the call).
   the seventh argument word is at entry A0StP − 4, the eighth at − 8, and so
   on. Outgoing ones are written to the same places at the top of the caller's
   frame, which is reserved in the prologue (no stack adjustment around calls).
-- Callee-saved registers (D0.5 to D0.7, D1.5 to D1.7, and D1RtP in any
-  function that makes a call) are saved with ordinary `SETD`/`GETD`.
+- Callee-saved registers (D0.5 to D0.7, and D1RtP in any function that
+  makes a call) are saved as 64-bit pairs, the way the reference compiler
+  does it since both halves of a pair cost one instruction: D0.n goes with
+  D1.n, and D1RtP is the D1 half of D0FrT. One pair is
+  `SETL [A0StP++], D0FrT, D1RtP`; several are one
+  `MSETL [A0StP++], D0FrT, D0.5, …`. On return each pair comes back with
+  `GETL D0.n, D1.n, [--A0StP]`, or all of them with one `MGETL` through
+  A0.2 when that is shorter (four pairs, or three under locals that have to
+  be dropped anyway). A function with a frame pointer, and a variadic
+  definition (whose register-argument area lies above the entry stack
+  pointer), keep the older form: `SETD`/`GETD` for each register at a fixed
+  offset.
 - Offsets the load and store forms cannot reach, and addresses of far locals,
   go through A0.2, which is reserved as a scratch register:
   `MOV A0.2, A0StP; SUB A0.2, A0.2, #n; GETD Dx, [A0.2]`.
@@ -464,22 +547,27 @@ is the simplest correct one: **every general value lives in D0**.
   frame scratch, the rest are reserved. Pointers are ordinary D0 values, which
   the load and store forms accept as a base.
 
-The cost is the extra `MOV` at each D1 argument, half the data registers
-unused, and no use of the address units' adders; the benefit is that there is
-no unit-assignment pass to get wrong. The kernel figures above are with this
-scheme.
+The cost is half the data registers unused, no use of the address units'
+adders, and a `MOV` at each D1 argument that the late pass cannot remove
+(it removes the ones whose value is a constant, an address or a load made
+for that argument alone); the benefit is that there is no unit-assignment
+pass to get wrong. The kernel figures above are with this scheme.
 
 ### Other choices worth knowing
 
 - Calling convention (from what gcc emits): see the next section. The callee
   extends narrow arguments itself, because gcc-built callers do not.
 - Compares set the flags pseudo-register and are glued to their branch;
-  `select` and stored comparison results are built with a short branch.
+  `select` and stored comparison results are built with a short branch,
+  which the late pass then replaces with a conditional instruction where
+  one fits. The plain operations do not touch the flags on this core, which
+  is what lets that pass move flag-setting to an earlier instruction.
 - No jump tables: a switch becomes compares and branches.
 - Division and remainder, 64-bit multiply and shifts, and all floating point
   are calls to the reference toolchain's runtime routines.
 - Constants: `MOV #imm` for −32768…65535, `MOVT` for the high half, `ADD` for
-  the low half; symbols as `MOVT #HI(sym)` then `ADD #LO(sym)`.
+  the low half; symbols as `MOVT #HI(sym)` then `ADD #LO(sym)`. A constant
+  offset from a symbol is not folded into the relocation (sixth round).
 
 ## Arguments, struct returns and variadic functions: gcc 4.2.4's rules as measured
 
@@ -583,11 +671,13 @@ host build:
 
 | Program | Uses | Reports | `-O0` | `-O1` | `-O2` | `-Os` |
 |---|---|---:|---:|---:|---:|---:|
-| 1, no heap | `array`, `algorithm`, `bitset`, `numeric`, `optional`, `span`, `string_view`, `tuple`, `variant` | 41 identical at all four levels | 48,900 | 14,312 | 13,894 | 16,092 |
-| 2, heap | `vector`, `string`, `to_string`, `stoi`, `unique_ptr`, `shared_ptr`, `weak_ptr`, `map`, `unordered_map`, `function` | 45 identical at all four levels | 102,650 | 47,638 | 47,282 | 45,506 |
+| 1, no heap | `array`, `algorithm`, `bitset`, `numeric`, `optional`, `span`, `string_view`, `tuple`, `variant` | 41 identical at all four levels | 47,996 | 13,520 | 13,194 | 15,140 |
+| 2, heap | `vector`, `string`, `to_string`, `stoi`, `unique_ptr`, `shared_ptr`, `weak_ptr`, `map`, `unordered_map`, `function` | 45 identical at all four levels | 101,070 | 44,542 | 44,478 | 42,162 |
 
-The four columns are code plus constants in bytes for the whole image.
-Program 2 at `-Os` is 24,417 bytes of the program and its template
+The four columns are code plus constants in bytes for the whole image,
+measured again in the sixth round (they were 48,900, 14,312, 13,894, 16,092
+and 102,650, 47,638, 47,282, 45,506). The split of program 2 measured in the
+fourth round, at `-Os`: 24,417 bytes of the program and its template
 instantiations, 15,861 of libc++'s own sources, 2,236 of C library, 2,116 of
 start-up, division, soft float and `memcpy`, and 888 of `cxxrt.c`.
 
@@ -602,22 +692,26 @@ wants `<fenv.h>`).
 
 In the order that would unblock real code soonest:
 
-1. **Code size.** 1.60 times gcc over an existing code base is more than a
-   flash-limited product can absorb, and it comes before speed (1.20 on the
-   kernels): flag-setting arithmetic and add with carry, post-increment and
-   register-indexed addressing, the D1 and address units as allocatable
-   classes, jump tables, then hardware loops and MiniM.
-2. **Large objects:** frames over 64K and arguments over 4096 bytes by value
+1. **Large objects:** frames over 64K and arguments over 4096 bytes by value
    (failures 1 and 2).
-3. **A runtime library for Clang-built code:** NaN comparisons, 64-bit and
+2. **A runtime library for Clang-built code:** NaN comparisons, 64-bit and
    complex division, and whatever else Clang calls that gcc 4.2.4 never did.
-4. **libc++ as a rung**, on a chosen C library, with the configuration and
+3. **The D1 unit as an allocatable class.** It is the largest thing left in
+   both size and speed (stack traffic), and the one design decision of the
+   first round that the measurements now argue against. It needs a way to
+   keep the operands of one operation in one unit.
+4. **Speed:** the hardware loop, post-increment and register-indexed
+   addressing, add with carry, 64-bit loads and stores, `MIN`/`MAX`, jump
+   tables. Size is no longer the reason to do these.
+5. **libc++ as a rung**, on a chosen C library, with the configuration and
    linker script kept in the tree.
-5. **Generated programs** (random C compared between the two compilers) on
+6. **Generated programs** (random C compared between the two compilers) on
    top of the corpus, and more C++ compared with a host build, since C++
    cannot be cross-checked against gcc.
-6. **The port's builtins** that existing sources use (`__builtin_dcache_flush`),
+7. **The port's builtins** that existing sources use (`__builtin_dcache_flush`),
    or a note that inline assembly replaces them.
+8. **MiniM** (the 16-bit encoding), if size has to go below the reference
+   compiler's 32-bit code.
 
 gcc 4.2.4 remains the only compiler for anything that ships: this backend has
 passed the tests above in an emulator and nothing else.
