@@ -261,7 +261,9 @@ NOINLINE u32 runChain(const Shaper *const *Chain, unsigned N, Q16 In) {
 
 } // namespace
 
-int main() {
+// A freestanding C++ compiler need not treat main specially, so give it C
+// linkage: the start-up code calls it by its plain name.
+extern "C" int main() {
   constexpr Q16 Eps = Q16::ratio(1, 10);
   constexpr Q16 Half = Q16::ratio(1, 2);
   constexpr Q16 ThreeQuarters = Q16::ratio(3, 4);
