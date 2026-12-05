@@ -41,10 +41,6 @@ multi-ix all BACKEND: a stack frame of more than 64K
 20040308-1 all a variable-length array inside a struct: Clang does not accept the extension
 20040423-1 all a variable-length array inside a struct: Clang does not accept the extension
 20041218-2 all a variable-length array inside a struct: Clang does not accept the extension
-20040811-1 all BACKEND: alloca or a variable-length array
-920721-2 -O0 BACKEND: alloca or a variable-length array
-920929-1 -O0 BACKEND: alloca or a variable-length array
-frame-address -O0 BACKEND: alloca or a variable-length array
 pr20621-1 all BACKEND: an argument of more than 4096 bytes passed by value
 pr23135 all BACKEND: an argument of more than 4096 bytes passed by value
 pr28982b all BACKEND: an argument of more than 4096 bytes passed by value

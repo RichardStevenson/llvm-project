@@ -19,7 +19,8 @@
 #        slots/slots.py, checked against the slot rule for both compilers
 #        or extra: the pairs in extra/ (NAME.ll beside NAME.c is what llc is
 #        given in place of Clang's output for NAME.c), further checks outside the ladder
-#        or gaps: the pairs in gaps/, known failures (reported, not counted)
+#        or gaps: the pairs in gaps/, known failures (reported, not
+#        counted); the directory exists only while there are some
 #        or corpus: every self-checking C program in the directory given
 #        with --corpus (main returns 0 or calls exit(0) when all is well and
 #        calls abort() otherwise), linked with corpus/libc.c.  A program
@@ -493,7 +494,8 @@ for r in $rungs; do
     driver) rung_driver ;;
     slots) rung_slots ;;
     extra) each_pair extra ;;
-    gaps) keep=$fail; each_pair gaps; fail=$keep ;;
+    gaps) if [ -d "$here/gaps" ]; then keep=$fail; each_pair gaps; fail=$keep
+          else say "gaps: there are none at present"; fi ;;
     pair=*)
       IFS=, read -r pn pd pt <<EOF2
 ${r#pair=}
