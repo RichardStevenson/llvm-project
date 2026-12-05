@@ -261,7 +261,7 @@ pair() {
   ref_cc "$work/$n-ref.o" "$tst" $refopt || return 1
   if [ -z "$self" ] && [ -f "${tst%.c}.ll" ]; then
     # The same function written as IR, for what Clang never emits.
-    "$llc" -mtriple=metag ${opt/#-O[12s]/-O2} -o "$work/$n-tst.s" "${tst%.c}.ll" &&
+    "$llc" -mtriple=metag ${opt/#-O[12sz]/-O2} -o "$work/$n-tst.s" "${tst%.c}.ll" &&
       "$as" -o "$work/$n-tst.o" "$work/$n-tst.s" || return 1
   else
     tst_cc "$work/$n-tst.o" "$tst" $opt || return 1
