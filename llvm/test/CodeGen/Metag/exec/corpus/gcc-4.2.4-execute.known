@@ -1,0 +1,59 @@
+# Programs of gcc 4.2.4's gcc.c-torture/execute (and its ieee directory) that
+# are expected to fail when clang builds them for this target, for the
+# --corpus-known option of run-exec.sh. The programs themselves are not here.
+# Flags of the run this list belongs to: both compilers "-std=gnu89 -w
+# -fwrapv", clang also "-Wno-int-conversion -Wno-return-mismatch
+# -Wno-incompatible-pointer-types".
+# Line format: NAME LEVELS reason. BACKEND marks a limit of this backend,
+# RUNTIME one of the test runtime; the others are differences between the two
+# front ends or programs that depend on undefined behaviour.
+20000822-1 all a nested function: Clang does not accept the extension
+20010209-1 all a nested function: Clang does not accept the extension
+20010605-1 all a nested function: Clang does not accept the extension
+20030501-1 all a nested function: Clang does not accept the extension
+20040520-1 all a nested function: Clang does not accept the extension
+20061220-1 all a nested function: Clang does not accept the extension
+920415-1 all a nested function: Clang does not accept the extension
+920428-2 all a nested function: Clang does not accept the extension
+920501-7 all a nested function: Clang does not accept the extension
+920612-2 all a nested function: Clang does not accept the extension
+920721-4 all a nested function: Clang does not accept the extension
+921017-1 all a nested function: Clang does not accept the extension
+921215-1 all a nested function: Clang does not accept the extension
+931002-1 all a nested function: Clang does not accept the extension
+comp-goto-2 all a nested function: Clang does not accept the extension
+nest-stdar-1 all a nested function: Clang does not accept the extension
+nestfunc-1 all a nested function: Clang does not accept the extension
+nestfunc-2 all a nested function: Clang does not accept the extension
+nestfunc-3 all a nested function: Clang does not accept the extension
+nestfunc-5 all a nested function: Clang does not accept the extension
+pr22061-3 all a nested function: Clang does not accept the extension
+pr22061-4 all a nested function: Clang does not accept the extension
+pr24135 all a nested function: Clang does not accept the extension
+20040805-1 -O0 BACKEND: a stack frame of more than 64K
+920410-1 -O0 BACKEND: a stack frame of more than 64K
+921113-1 -O0 BACKEND: a stack frame of more than 64K
+921208-2 -O0 BACKEND: a stack frame of more than 64K
+930106-1 -O0 BACKEND: a stack frame of more than 64K
+memcpy-1 all BACKEND: a stack frame of more than 64K
+multi-ix all BACKEND: a stack frame of more than 64K
+20020412-1 all a variable-length array inside a struct: Clang does not accept the extension
+20040308-1 all a variable-length array inside a struct: Clang does not accept the extension
+20040423-1 all a variable-length array inside a struct: Clang does not accept the extension
+20041218-2 all a variable-length array inside a struct: Clang does not accept the extension
+20040811-1 all BACKEND: alloca or a variable-length array
+920721-2 -O0 BACKEND: alloca or a variable-length array
+920929-1 -O0 BACKEND: alloca or a variable-length array
+frame-address -O0 BACKEND: alloca or a variable-length array
+pr20621-1 all BACKEND: an argument of more than 4096 bytes passed by value
+pr23135 all BACKEND: an argument of more than 4096 bytes passed by value
+pr28982b all BACKEND: an argument of more than 4096 bytes passed by value
+20031003-1 -O0 float to int conversion out of range (undefined); gcc folds it even at -O0
+990208-1 -O1,-O2,-Os expects two inlined copies of a function to have different label addresses
+bitfld-3 all gcc computes in the width of a bit-field wider than int, Clang in unsigned long long
+built-in-setjmp all __builtin_setjmp and __builtin_longjmp are not supported for the target
+complex-5 all RUNTIME: complex division (__divsc3) is not in the test runtime
+medce-1 -O0 the program needs dead code removed, which -O0 does not do
+pr36093 all an array of elements whose size is not a multiple of their alignment: Clang rejects it
+fp-cmp-7 -O0 the program needs dead code removed, which -O0 does not do
+inf-1 -O0 infinity arithmetic at run time: the reference soft-float library does not do it (gcc at -O0 fails too)

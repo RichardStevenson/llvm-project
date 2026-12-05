@@ -20,6 +20,10 @@
 #        or extra: the pairs in extra/ (NAME.ll beside NAME.c is what llc is
 #        given in place of Clang's output for NAME.c), further checks outside the ladder
 #        or gaps: the pairs in gaps/, known failures (reported, not counted)
+#        or corpus: every self-checking C program in the directory given
+#        with --corpus (main returns 0 or calls exit(0) when all is well and
+#        calls abort() otherwise), linked with corpus/libc.c.  A program
+#        counts only if it passes when built by the reference compiler
 #        or pair=NAME,DRIVER.c,TEST.c: any driver (built by the reference
 #        compiler, with main) and test file (built by both), for reproducers
 #
@@ -36,6 +40,8 @@
 #   --lib1funcs PATH    the reference toolchain's lib1funcs.asm (32-bit
 #                       division and soft float), built one routine per
 #                       object; --lib1-skip REGEX leaves routines out
+#                       (those support.c has its own version of: modsi3
+#                       and the two unord routines)
 #   --mkldr "CMD"       wraps a flat binary for the emulator's loader; run as
 #                       CMD IN.bin OUT.ldr LOAD-ADDRESS STACK-ADDRESS
 #   --load ADDR         link and load address
@@ -50,6 +56,15 @@
 #   --kernels PATH      C file of kernels for the "kernels" rung (it is read
 #                       in place; see bench_main.c for the interface)
 #   --host-cxx PATH     host C++ compiler for rung 3 (g++)
+#   --corpus DIR        directory of programs for the "corpus" rung (read in
+#                       place)
+#   --corpus-flags "F"  flags for both compilers on those programs
+#   --corpus-tst-flags "F"  more flags for the compiler under test only
+#   --corpus-known FILE lines "NAME LEVELS reason": programs expected to
+#                       fail, which are reported but do not fail the rung.
+#                       LEVELS is "all" or the --opt values it fails at,
+#                       separated by commas
+#   --jobs N            programs of the corpus built and run at once (4)
 #   --time-limit SEC    host seconds allowed per emulator run (120)
 #   --self-check        build the "under test" half with the reference
 #                       compiler at -O1 instead: checks the harness and that
@@ -62,6 +77,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 work= llc= clang= opt=-O2 refcc= refopt=-O2 refsed= as= ld= lib1= lib1skip='^$'
 mkldr= load= stack= emu= emuenv= port= kernels= hostcxx=g++ limit=120 self=
+corpus= corpusflags= corpustst= corpusknown=/dev/null jobs=4
 rungs=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -84,6 +100,11 @@ while [ $# -gt 0 ]; do
     --report-port) port=$2; shift 2 ;;
     --kernels) kernels=$2; shift 2 ;;
     --host-cxx) hostcxx=$2; shift 2 ;;
+    --corpus) corpus=$2; shift 2 ;;
+    --corpus-flags) corpusflags=$2; shift 2 ;;
+    --corpus-tst-flags) corpustst=$2; shift 2 ;;
+    --corpus-known) corpusknown=$2; shift 2 ;;
+    --jobs) jobs=$2; shift 2 ;;
     --time-limit) limit=$2; shift 2 ;;
     --self-check) self=1; clang=unused; shift ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
@@ -123,6 +144,7 @@ tst_cc() {
 
 # Objects every image needs, built once with the reference tools.
 runtime() {
+  local d
   [ -f "$work/rt/done" ] && return 0
   need refcc ref-cc; need ld ld; need port report-port
   mkdir -p "$work/rt"
@@ -150,6 +172,10 @@ link_image() {
   need mkldr mkldr; need load load; need stack stack
   "$ld" -Ttext "$load" -e _start -o "$work/$n.elf" "${crt0:-$work/rt/crt0.o}" "$@"     $(cat "$work/rt/done") || return 1
   "$objcopy" -O binary "$work/$n.elf" "$work/$n.bin" || return 1
+  # The image is entered at its first byte, so start-up has to be there. The
+  # linker's default layout puts .text.unlikely ahead of .text.
+  [ "$("$nm" "$work/$n.elf" | awk '$3 == "_start" { print $1 }')" = "$(printf '%08x' $((load)))" ] ||
+    { echo "$n: _start is not at the load address $load (code placed ahead of start-up)" >&2; return 1; }
   $mkldr "$work/$n.bin" "$work/$n.ldr" "$load" "$stack" > "$work/$n.mkldr.log" || return 1
 }
 
@@ -371,8 +397,91 @@ each_pair() {
   done
 }
 
+# corpus_one NAME FILE: one program built by each compiler and run; the
+# outcome is one line in corpus/NAME.res.
+corpus_one() {
+  local n=$1 src=$2 cdir="$work/corpus" r
+  local flags="-I$here/corpus/include $corpusflags"
+  if ! ref_cc "$cdir/$n-ref.o" "$src" $refopt $flags > "$cdir/$n-ref.build.log" 2>&1; then
+    echo "$n skip reference-compile" > "$cdir/$n.res"; return
+  fi
+  if ! link_image "corpus/$n-ref" "$cdir/$n-ref.o" "$cdir/libc.o" >> "$cdir/$n-ref.build.log" 2>&1; then
+    echo "$n skip reference-link" > "$cdir/$n.res"; return
+  fi
+  run_image "corpus/$n-ref"
+  r=$(awk '$1 == "dead0000" { print $2 }' "$cdir/$n-ref.out")
+  if [ "$r" != 00000000 ]; then
+    echo "$n skip reference-result ${r:-none}" > "$cdir/$n.res"; return
+  fi
+  # A compiler that does not stop is a failure too: cap its time and memory.
+  ( ulimit -t $((limit * 3)) -v 4194304
+    tst_cc "$cdir/$n-tst.o" "$src" $opt $flags $corpustst ) > "$cdir/$n-tst.build.log" 2>&1
+  r=$?
+  if [ $r -ne 0 ]; then
+    if grep -q -E 'error' "$cdir/$n-tst.build.log"; then
+      echo "$n fail compile: $(grep -m1 -E 'error' "$cdir/$n-tst.build.log" | cut -c1-200)"
+    else
+      echo "$n fail compile: the compiler did not finish within its limits"
+    fi > "$cdir/$n.res"
+    return
+  fi
+  if ! link_image "corpus/$n-tst" "$cdir/$n-tst.o" "$cdir/libc.o" >> "$cdir/$n-tst.build.log" 2>&1; then
+    echo "$n fail link: $(grep -m1 -E 'undefined|rror' "$cdir/$n-tst.build.log" | cut -c1-200)" > "$cdir/$n.res"; return
+  fi
+  run_image "corpus/$n-tst"
+  r=$(awk '$1 == "dead0000" { print $2 }' "$cdir/$n-tst.out")
+  case $r in
+    00000000) echo "$n pass" ;;
+    0000ab07) echo "$n fail run: abort() called" ;;
+    "") echo "$n fail run: did not finish" ;;
+    *) echo "$n fail run: result $r" ;;
+  esac > "$cdir/$n.res"
+}
+
+rung_corpus() {
+  need corpus corpus; need clang clang
+  local cdir="$work/corpus" f n running=0
+  runtime || { say "FAIL corpus"; fail=1; return; }
+  rm -rf "$cdir"; mkdir -p "$cdir"
+  ref_cc "$cdir/libc.o" "$here/corpus/libc.c" -O1 ||
+    { say "FAIL corpus: the support library does not build"; fail=1; return; }
+  for f in "$corpus"/*.c; do
+    n=$(basename "${f%.c}")
+    corpus_one "$n" "$f" &
+    running=$((running + 1))
+    if [ $running -ge "$jobs" ]; then wait -n; running=$((running - 1)); fi
+  done
+  wait
+  cat "$cdir"/*.res > "$cdir/results.txt"
+  # Split the failures into those the known list names and the rest.
+  awk -v opt="$opt" '
+       NR == FNR { if ($1 != "" && $1 !~ /^#/ && ($2 == "all" || index("," $2 ",", "," opt ",")))
+                     known[$1] = 1
+                   next }
+       $2 == "fail" { print (($1 in known) ? "KNOWN" : "FAIL") " corpus " $0 }
+       $2 == "pass" && ($1 in known) { print "NOTE corpus " $1 " is on the known list but passes" }' \
+    "$corpusknown" "$cdir/results.txt" | sed 's/ fail / /' > "$cdir/failures.txt"
+  cat "$cdir/failures.txt"
+  awk -v what="corpus $corpus" -v known="$(grep -c '^KNOWN' "$cdir/failures.txt")" '
+    { n++ }
+    $2 == "skip" { skip[$3]++; next }
+    $2 == "pass" { pass++; next }
+    { bad++ }
+    END {
+      printf "%s: %d programs, %d counted (the reference build passes), %d pass, %d fail of which %d known\n",
+             what, n, pass + bad, pass, bad, known
+      for (k in skip) printf "  not counted, %s: %d\n", k, skip[k]
+    }' "$cdir/results.txt"
+  if grep -q '^FAIL' "$cdir/failures.txt" || ! grep -q ' pass$' "$cdir/results.txt"; then
+    fail=1
+  else
+    say "PASS corpus"
+  fi
+}
+
 for r in $rungs; do
   case $r in
+    corpus) rung_corpus ;;
     0) rung0 ;;
     1) rung1 ;;
     2) rung2 ;;
