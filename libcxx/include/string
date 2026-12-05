@@ -723,8 +723,10 @@ inline const bool __can_be_converted_to_string_view_v =
 struct __uninitialized_size_tag {};
 struct __init_with_sentinel_tag {};
 
+// Packed, because an ABI may give every struct that is not packed the
+// alignment of a word (the Imagination META one does).
 template <size_t _PaddingSize>
-struct __padding {
+struct _LIBCPP_PACKED __padding {
   char __padding_[_PaddingSize];
 };
 
