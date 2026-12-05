@@ -92,7 +92,7 @@ void __cxa_guard_release(char *g) {
 
 void __cxa_guard_abort(char *g) { g[1] = 0; }
 
-/* operator new and delete, plain, array and sized. */
+/* operator new and delete: plain, array and sized. */
 void *_Znwj(unsigned n) {
   void *p = malloc(n ? n : 1);
   if (!p)
@@ -117,6 +117,67 @@ void _ZdlPvj(void *p, unsigned n) {
 void _ZdaPvj(void *p, unsigned n) {
   (void)n;
   _ZdlPv(p);
+}
+
+/* The forms that do not throw.  Nothing here throws: the plain forms stop
+   the program when memory runs out, these return null. */
+void *_ZnwjRKSt9nothrow_t(unsigned n, const void *tag) {
+  (void)tag;
+  return malloc(n ? n : 1);
+}
+
+void *_ZnajRKSt9nothrow_t(unsigned n, const void *tag) {
+  (void)tag;
+  return malloc(n ? n : 1);
+}
+
+void _ZdlPvRKSt9nothrow_t(void *p, const void *tag) {
+  (void)tag;
+  _ZdlPv(p);
+}
+
+void _ZdaPvRKSt9nothrow_t(void *p, const void *tag) {
+  (void)tag;
+  _ZdlPv(p);
+}
+
+/* The forms with an alignment.  The block from malloc is larger by the
+   alignment and one pointer; the pointer malloc gave is kept in the word
+   below the address handed out. */
+void *_ZnwjSt11align_val_t(unsigned n, unsigned align) {
+  char *raw, *p;
+  if (align < sizeof(void *))
+    align = sizeof(void *);
+  raw = malloc(n + align + sizeof(void *));
+  if (!raw)
+    abort();
+  p = (char *)(((unsigned)raw + sizeof(void *) + align - 1) & ~(align - 1));
+  ((void **)p)[-1] = raw;
+  return p;
+}
+
+void *_ZnajSt11align_val_t(unsigned n, unsigned align) {
+  return _ZnwjSt11align_val_t(n, align);
+}
+
+void _ZdlPvSt11align_val_t(void *p, unsigned align) {
+  (void)align;
+  if (p)
+    free(((void **)p)[-1]);
+}
+
+void _ZdaPvSt11align_val_t(void *p, unsigned align) {
+  _ZdlPvSt11align_val_t(p, align);
+}
+
+void _ZdlPvjSt11align_val_t(void *p, unsigned n, unsigned align) {
+  (void)n;
+  _ZdlPvSt11align_val_t(p, align);
+}
+
+void _ZdaPvjSt11align_val_t(void *p, unsigned n, unsigned align) {
+  (void)n;
+  _ZdlPvSt11align_val_t(p, align);
 }
 
 /* A call to a pure or deleted virtual function. */
