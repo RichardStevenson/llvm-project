@@ -104,7 +104,7 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   // ReplaceNodeResults and lowerSTORE); others are split into two words.
   setOperationAction({ISD::LOAD, ISD::STORE}, MVT::i64, Custom);
 
-  setOperationAction({ISD::SMIN, ISD::SMAX}, MVT::i32, Legal);
+  setOperationAction({ISD::SMIN, ISD::SMAX, ISD::ABS}, MVT::i32, Legal);
   setOperationAction(
       {ISD::ROTL, ISD::ROTR, ISD::BSWAP, ISD::CTLZ, ISD::CTTZ, ISD::CTPOP},
       MVT::i32, Expand);

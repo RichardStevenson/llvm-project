@@ -298,6 +298,12 @@ def MAX : MInst<(outs GPR:$dst), (ins GPR:$a, GPR:$b), "MAX\t$dst, $a, $b",
                 [(set GPR:$dst, (smax GPR:$a, GPR:$b))]>;
 }
 
+// Absolute value: source and destination in one unit (D0 here).  Taken to
+// change the flags, as MIN and MAX are.
+let Defs = [CC] in
+def ABS : MInst<(outs GPR:$dst), (ins GPR:$a), "ABS\t$dst, $a",
+                [(set GPR:$dst, (abs GPR:$a))]>;
+
 // Source and destination in one unit (D0 here).
 def XSDB : MInst<(outs GPR:$dst), (ins GPR:$a), "XSDB\t$dst, $a",
                  [(set GPR:$dst, (sext_inreg GPR:$a, i8))]>;

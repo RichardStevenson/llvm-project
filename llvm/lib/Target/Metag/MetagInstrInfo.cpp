@@ -139,8 +139,10 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
     return nullptr;
   case Metag::XSDB:
   case Metag::XSDW:
+  case Metag::ABS:
     if (!sameUnit(MI, 0, 1))
-      return "sign extension needs source and destination in one unit";
+      return "sign extension and ABS need source and destination in one "
+             "unit";
     return nullptr;
   case Metag::GETDrr:
   case Metag::GETWrr:
