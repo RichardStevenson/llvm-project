@@ -19,8 +19,8 @@
 ; CHECK-NEXT:  MOVT{{[[:space:]]+}}D1Re0, #40503
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #31153
 ; CHECK-NEXT: .LBB0_3:
-; CHECK:       MULD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
-; CHECK-NEXT:  SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #1
+; CHECK:       SUB{{[[:space:]]+}}D1Ar1, D1Ar1, #1
+; CHECK-NEXT:  MULD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Ar1
 ; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB0_3
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP

@@ -202,9 +202,9 @@ define i32 @d1_twice() {
 ; CHECK-LABEL: _fields:
 ; CHECK:       MOVT{{[[:space:]]+}}D1Re0, #HI(_words)
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #LO(_words)
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Re0+#12]
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Re0+#4]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, D0Re0
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Re0+#4]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Re0+#12]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D0Ar2
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Re0+#20], D0Re0
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @fields() {

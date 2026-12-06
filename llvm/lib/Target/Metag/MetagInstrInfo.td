@@ -591,6 +591,40 @@ def ADDcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
                   "ADD$cc\t$dst, $old, #$imm", []>;
 def SUBcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
                   "SUB$cc\t$dst, $old, #$imm", []>;
+def ORcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
+                 "OR$cc\t$dst, $old, #$imm", []>;
+def XORcc : MInst<(outs DR:$dst), (ins DR:$old, i32imm:$imm, ccop:$cc),
+                  "XOR$cc\t$dst, $old, #$imm", []>;
+}
+
+// A register combined with a truth value (cc ? c : 0), or a choice between
+// a register and itself combined with a constant: the conditional form,
+// with no branch.  The conditions come in pairs, so x ^ 1 is the opposite.
+def InvCC : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getZExtValue() ^ 1, SDLoc(N), MVT::i32);
+}]>;
+def selectCC1 : PatFrag<(ops node:$t, node:$f, node:$cc),
+                        (MetagSelectCC node:$t, node:$f, node:$cc),
+                        [{ return N->hasOneUse(); }]>;
+multiclass CondOp<SDNode op, Instruction I, PatLeaf ImmTy> {
+  def : Pat<(op DR:$a, (selectCC1 ImmTy:$c, (i32 0), imm:$cc)),
+            (I DR:$a, ImmTy:$c, imm:$cc)>;
+  def : Pat<(op DR:$a, (selectCC1 (i32 0), ImmTy:$c, imm:$cc)),
+            (I DR:$a, ImmTy:$c, (InvCC imm:$cc))>;
+  def : Pat<(MetagSelectCC (op DR:$a, ImmTy:$c), DR:$a, imm:$cc),
+            (I DR:$a, ImmTy:$c, imm:$cc)>;
+  def : Pat<(MetagSelectCC DR:$a, (op DR:$a, ImmTy:$c), imm:$cc),
+            (I DR:$a, ImmTy:$c, (InvCC imm:$cc))>;
+}
+let AddedComplexity = 4 in {
+defm : CondOp<or, ORcc, imm8u>;
+defm : CondOp<xor, XORcc, imm8u>;
+defm : CondOp<add, ADDcc, imm8u>;
+defm : CondOp<add, SUBcc, imm8neg>;
+def : Pat<(sub DR:$a, (selectCC1 imm8u:$c, (i32 0), imm:$cc)),
+          (SUBcc DR:$a, imm8u:$c, imm:$cc)>;
+def : Pat<(sub DR:$a, (selectCC1 (i32 0), imm8u:$c, imm:$cc)),
+          (SUBcc DR:$a, imm8u:$c, (InvCC imm:$cc))>;
 }
 
 //===----------------------------------------------------------------------===//

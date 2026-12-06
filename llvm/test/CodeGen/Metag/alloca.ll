@@ -70,14 +70,40 @@ define void @over(i32 %n) {
 ; Incoming stack arguments lie below A0FrP. A call with stack arguments raises the stack pointer for them, stores them as the topmost words and lowers it again.
 define i32 @stackargs(i32 %n, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, i32 %h) {
 ; CHECK-LABEL: _stackargs:
-; CHECK:       CALLR D1RtP, _use
-; CHECK-NEXT:  ADD A0StP, A0StP, #8
-; CHECK-NEXT:  GETD D0Re0, [A0FrP+#-8]
-; CHECK-NEXT:  SETD [A0StP+#-8], D0Re0
-; CHECK-NEXT:  GETD D0Re0, [A0FrP+#-4]
-; CHECK-NEXT:  SETD [A0StP+#-4], D0Re0
-; CHECK:       CALLR D1RtP, _ext8
-; CHECK-NEXT:  SUB A0StP, A0StP, #8
+; CHECK:       ADD{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], A0FrP
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0FrP, A0StP
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0FrP, A0FrP, #16
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP+#8], D0.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP+#4], D1.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0FrP], D1RtP
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0FrP+#-4]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1.5, [A0FrP+#-8]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar1, #7
+; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Re0, #-8
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, A0StP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar1, D0Re0
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, D0Re0
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _use
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D1.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0.5
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #1
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar2, #2
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar3, #3
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar4, #4
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D1Ar5, #5
+; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Ar6, #6
+; CHECK-NEXT:  CALLR{{[[:space:]]+}}D1RtP, _ext8
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #8
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1RtP, [A0FrP]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D1.5, [A0FrP+#4]
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.5, [A0FrP+#8]
+; CHECK-NEXT:  MOV{{[[:space:]]+}}A0StP, A0FrP
+; CHECK-NEXT:  ADD{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  GETD{{[[:space:]]+}}A0FrP, [A0StP+#-4]
+; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #16
+; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
   %a = alloca i8, i32 %n
   call void @use(ptr %a)
   %r = call i32 @ext8(i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 %g, i32 %h)

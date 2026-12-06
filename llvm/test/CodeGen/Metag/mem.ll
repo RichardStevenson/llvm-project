@@ -57,8 +57,8 @@ define i32 @bytes(ptr %p) {
   ret i32 %r
 }
 ; CHECK-LABEL: _halves:
-; CHECK:       SETB{{[[:space:]]+}}[D1Ar1+#2], D0Ar2
-; CHECK-NEXT:  SETW{{[[:space:]]+}}[D1Ar1], D0Ar2
+; CHECK:       SETW{{[[:space:]]+}}[D1Ar1], D0Ar2
+; CHECK-NEXT:  SETB{{[[:space:]]+}}[D1Ar1+#2], D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define void @halves(ptr %p, i32 %v) {
   %t = trunc i32 %v to i16

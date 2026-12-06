@@ -123,6 +123,12 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::EH_SJLJ_SETJMP, MVT::i32, Custom);
   setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
 
+  // Keep the source order within a block.  The default (ILP) order moved
+  // the conditional ORs of a Viterbi step (flags read straight after their
+  // CMP) after the MAXes that use the same sums, so that the sums of
+  // several butterflies were live at once and spilled.
+  setSchedulingPreference(Sched::Source);
+
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(4));
   // A dense switch becomes a table of block addresses in read-only data:
