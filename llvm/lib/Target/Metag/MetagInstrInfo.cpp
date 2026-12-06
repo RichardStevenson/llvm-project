@@ -139,8 +139,10 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
     return nullptr;
   case Metag::XSDB:
   case Metag::XSDW:
+  case Metag::ABS:
     if (!sameUnit(MI, 0, 1))
-      return "sign extension needs source and destination in one unit";
+      return "sign extension and ABS need source and destination in one "
+             "unit";
     return nullptr;
   case Metag::GETDrr:
   case Metag::GETWrr:
@@ -155,7 +157,11 @@ const char *llvm::Metag::unitError(const MachineInstr &MI) {
     return nullptr;
   case Metag::ADDcc:
   case Metag::SUBcc:
-    if (MI.getOperand(0).getReg() != MI.getOperand(1).getReg())
+  case Metag::ORcc:
+  case Metag::XORcc:
+    // (Before register allocation the two are tied virtual registers.)
+    if (MI.getOperand(0).getReg().isPhysical() &&
+        MI.getOperand(0).getReg() != MI.getOperand(1).getReg())
       return "a conditional form with a constant needs destination = source";
     return nullptr;
   case Metag::PUSH1:

@@ -30,14 +30,10 @@ declare void @gbig(ptr byval([65536 x i32]) align 8)
 ; LOOP:       CALLR{{[[:space:]]+}}D1RtP, _g
 ; REGS-LABEL: _pass:
 ; REGS:       BNE
-; REGS:       ADD{{[[:space:]]+}}[[A0:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4080
-; REGS-NEXT:  GETD{{[[:space:]]+}}D0Ar6, {{\[}}[[A0]]{{\]}}
-; REGS:       ADD{{[[:space:]]+}}[[A1:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4084
-; REGS-NEXT:  GETD{{[[:space:]]+}}D1Ar5, {{\[}}[[A1]]{{\]}}
-; REGS:       ADD{{[[:space:]]+}}[[A2:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4088
-; REGS-NEXT:  GETD{{[[:space:]]+}}D0Ar4, {{\[}}[[A2]]{{\]}}
-; REGS:       ADD{{[[:space:]]+}}[[A3:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4092
-; REGS-NEXT:  GETD{{[[:space:]]+}}D1Ar3, {{\[}}[[A3]]{{\]}}
+; REGS:       GETD{{[[:space:]]+}}D0Ar6, [{{[A-Za-z0-9.]+}}+#4080]
+; REGS:       GETD{{[[:space:]]+}}D1Ar5, [{{[A-Za-z0-9.]+}}+#4084]
+; REGS:       GETD{{[[:space:]]+}}D0Ar4, [{{[A-Za-z0-9.]+}}+#4088]
+; REGS:       GETD{{[[:space:]]+}}D1Ar3, [{{[A-Za-z0-9.]+}}+#4092]
 ; REGS:       ADD{{[[:space:]]+}}[[A4:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4096
 ; REGS-NEXT:  GETD{{[[:space:]]+}}D0Ar2, {{\[}}[[A4]]{{\]}}
 ; REGS-NEXT:  MOV{{[[:space:]]+}}D1Ar1, #7
@@ -55,8 +51,7 @@ define void @pass(ptr %p) {
 ; LOOP:       CALLR{{[[:space:]]+}}D1RtP, _g1
 ; REGS-LABEL: _pass1:
 ; REGS:       BNE
-; REGS:       ADD{{[[:space:]]+}}[[A10:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4376
-; REGS-NEXT:  GETD{{[[:space:]]+}}D0Ar6, {{\[}}[[A10]]{{\]}}
+; REGS:       GETD{{[[:space:]]+}}D0Ar6, [{{[A-Za-z0-9.]+}}+#4376]
 ; REGS:       ADD{{[[:space:]]+}}[[A11:[A-Za-z0-9.]+]], {{[A-Za-z0-9.]+}}, #4396
 ; REGS-NEXT:  GETD{{[[:space:]]+}}D1Ar1, {{\[}}[[A11]]{{\]}}
 ; REGS:       CALLR{{[[:space:]]+}}D1RtP, _g1

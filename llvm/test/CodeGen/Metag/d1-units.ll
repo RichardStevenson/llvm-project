@@ -45,7 +45,6 @@ define void @const_args() {
 ; CHECK-LABEL: _twelve:
 ; CHECK:       MSETL{{[[:space:]]+}}[A0StP++], D0.5, D0.6
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Ar1]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #1
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Re0, [D1Ar1+#4]
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar2, [D1Ar1+#8]
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Ar4, [D1Ar1+#12]
@@ -57,29 +56,30 @@ define void @const_args() {
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D1.5, [D1Ar1+#36]
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D0.6, [D1Ar1+#40]
 ; CHECK-NEXT:  GETD{{[[:space:]]+}}D1.6, [D1Ar1+#44]
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, #1
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Re0, D1Re0, #2
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar2, D0Ar2, #3
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar4, D0Ar4, #4
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar3, D1Ar3, #5
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Ar6, D0Ar6, #6
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1Ar5, D1Ar5, #7
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0FrT, D0FrT, #8
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0.5, D0.5, #9
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1.5, D1.5, #10
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0.6, D0.6, #11
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D1.6, D1.6, #12
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#44], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Re0, #2
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#40], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar2, #3
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#36], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar4, #4
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#32], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar3, #5
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#28], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Ar6, #6
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#24], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Ar5, #7
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#20], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0FrT, #8
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#16], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.5, #9
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#12], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1.5, #10
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#8], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0.6, #11
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#4], D0Re0
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1.6, #12
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1], D0Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#40], D1Re0
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#36], D0Ar2
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#32], D0Ar4
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#28], D1Ar3
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#24], D0Ar6
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#20], D1Ar5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#16], D0FrT
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#12], D0.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#8], D1.5
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1+#4], D0.6
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[D1Ar1], D1.6
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.6, D1.6, [--A0StP]
 ; CHECK-NEXT:  GETL{{[[:space:]]+}}D0.5, D1.5, [--A0StP]
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP

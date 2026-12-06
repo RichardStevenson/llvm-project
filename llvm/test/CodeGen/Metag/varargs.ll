@@ -17,9 +17,9 @@ declare void @take(ptr)
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}D0Re0, D0Ar2
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #24
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
@@ -152,14 +152,14 @@ define double @vaarg_fp(i32 %n, ...) {
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-16], D0Ar4
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-20], D1Ar5
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-24], D0Ar6
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
+; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, A0StP, #8
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}D0Re0, D0Re0, #4
 ; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-4], D0Re0
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-8], D0Ar2
-; CHECK-NEXT:  SETD{{[[:space:]]+}}[A0StP+#-12], D1Ar3
-; CHECK-NEXT:  AND{{[[:space:]]+}}D0Re0, D0Ar2, #255
-; CHECK-NEXT:  GETD{{[[:space:]]+}}D1Re0, [D1Ar3]
-; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D1Re0, D0Re0
+; CHECK-NEXT:  GETD{{[[:space:]]+}}D0Re0, [D1Ar3]
+; CHECK-NEXT:  AND{{[[:space:]]+}}D1Re0, D0Ar2, #255
+; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
 ; CHECK-NEXT:  SUB{{[[:space:]]+}}A0StP, A0StP, #24
 ; CHECK-NEXT:  MOV{{[[:space:]]+}}PC, D1RtP
 define i32 @vaarg_small(i32 %n, ...) {

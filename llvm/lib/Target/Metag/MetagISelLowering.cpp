@@ -104,7 +104,7 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   // ReplaceNodeResults and lowerSTORE); others are split into two words.
   setOperationAction({ISD::LOAD, ISD::STORE}, MVT::i64, Custom);
 
-  setOperationAction({ISD::SMIN, ISD::SMAX}, MVT::i32, Legal);
+  setOperationAction({ISD::SMIN, ISD::SMAX, ISD::ABS}, MVT::i32, Legal);
   setOperationAction(
       {ISD::ROTL, ISD::ROTR, ISD::BSWAP, ISD::CTLZ, ISD::CTTZ, ISD::CTPOP},
       MVT::i32, Expand);
@@ -122,6 +122,12 @@ MetagTargetLowering::MetagTargetLowering(const TargetMachine &TM,
   // legaliser would take Legal for Expand); LowerOperation keeps them.
   setOperationAction(ISD::EH_SJLJ_SETJMP, MVT::i32, Custom);
   setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
+
+  // Keep the source order within a block.  The default (ILP) order moved
+  // the conditional ORs of a Viterbi step (flags read straight after their
+  // CMP) after the MAXes that use the same sums, so that the sums of
+  // several butterflies were live at once and spilled.
+  setSchedulingPreference(Sched::Source);
 
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(4));

@@ -162,10 +162,10 @@ end:
 ; CHECK-NEXT: .LBB4_3:
 ; CHECK:       GETD{{[[:space:]]+}}D0Ar6, [D1Ar1+#4++]
 ; CHECK-NEXT:  MIN{{[[:space:]]+}}D0Ar6, D0Ar6, D0Ar2
+; CHECK-NEXT:  MAX{{[[:space:]]+}}D0Ar6, D0Ar6, D0Ar4
 ; CHECK-NEXT:  LSR{{[[:space:]]+}}D1Re0, D0Re0, #25
 ; CHECK-NEXT:  LSL{{[[:space:]]+}}D0Re0, D0Re0, #7
 ; CHECK-NEXT:  OR{{[[:space:]]+}}D0Re0, D0Re0, D1Re0
-; CHECK-NEXT:  MAX{{[[:space:]]+}}D0Ar6, D0Ar6, D0Ar4
 ; CHECK-NEXT:  ADD{{[[:space:]]+}}D0Re0, D0Re0, D0Ar6
 ; CHECK-NEXT:  BR{{[[:space:]]+}}.LBB4_3
 ; CHECK:       MOV{{[[:space:]]+}}PC, D1RtP
