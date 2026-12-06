@@ -36,6 +36,13 @@
 //    the unit, and the copy goes.  A copy of a 16-bit constant becomes a
 //    load of the constant, whatever else reads the first one.
 //
+// 4. Offsets in the access.  An address made by adding a constant to a
+//    register, and used only as the base of loads and stores, goes into
+//    their offsets.  The general form takes a 6-bit offset scaled by the
+//    access size; with D0Re0, D0Ar6, D1Re0 or D1Ar5 as the base it takes 12
+//    bits (MetagRegisterInfo::getRegAllocationHints steers such pointers to
+//    those registers).
+//
 // Everything is decided within one block (rewrite 2 looks at a block and the
 // two that follow it), from the instructions themselves and the lists of
 // registers live into the successor blocks.
@@ -66,6 +73,9 @@ static cl::opt<bool> EnableFlags("metag-peephole-flags", cl::Hidden,
 static cl::opt<bool> EnableCondMove("metag-peephole-cmov", cl::Hidden,
                                     cl::init(true),
                                     cl::desc("Make conditional instructions"));
+static cl::opt<bool> EnableOffsets("metag-peephole-offsets", cl::Hidden,
+                                   cl::init(true),
+                                   cl::desc("Fold additions into offsets"));
 static cl::opt<bool> EnableRetarget("metag-peephole-retarget", cl::Hidden,
                                     cl::init(true),
                                     cl::desc("Remove copies by retargeting"));
@@ -88,6 +98,7 @@ private:
   bool foldCompares(MachineBasicBlock &MBB);
   bool makeConditional(MachineBasicBlock &A);
   bool foldConditionalValues(MachineBasicBlock &MBB);
+  bool foldOffsets(MachineBasicBlock &MBB);
   bool retargetCopies(MachineBasicBlock &MBB);
 };
 
@@ -538,6 +549,112 @@ bool MetagPeephole::foldConditionalValues(MachineBasicBlock &MBB) {
 }
 
 //===----------------------------------------------------------------------===//
+// 4. Offsets in the access
+//===----------------------------------------------------------------------===//
+
+// The access size of a load or store with a base and constant offset
+// (operands 1 and 2), or 0.
+static int64_t accessSize(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  default:
+    return 0;
+  case Metag::GETD:
+  case Metag::SETD:
+    return 4;
+  case Metag::GETW:
+  case Metag::SETW:
+    return 2;
+  case Metag::GETB:
+  case Metag::SETB:
+    return 1;
+  }
+}
+
+//   ADD t, b, #c              (or SUB; t may be b)
+//   ...
+//   GETx r, [t+#o]      =>    GETx r, [b+#(c+o)]
+//   SETx [t+#o], v      =>    SETx [b+#(c+o)], v
+// for every read of t from the ADD until t is written again or dies, all of
+// them as the base of an access whose new offset fits, and b unchanged
+// over them.
+bool MetagPeephole::foldOffsets(MachineBasicBlock &MBB) {
+  bool Changed = false;
+  for (MachineBasicBlock::iterator It = MBB.begin(); It != MBB.end();) {
+    MachineInstr &Add = *It++;
+    unsigned Op = Add.getOpcode();
+    if ((Op != Metag::ADDri8 && Op != Metag::SUBri8 && Op != Metag::ADDri &&
+         Op != Metag::SUBri) ||
+        !Add.getOperand(2).isImm())
+      continue;
+    // (t is b for the two-register forms: b then dies at the last access.)
+    Register T = Add.getOperand(0).getReg(), B = Add.getOperand(1).getReg();
+    int64_t C = Add.getOperand(2).getImm();
+    if (Op == Metag::SUBri8 || Op == Metag::SUBri)
+      C = -C;
+    bool Long = B == Metag::D0Re0 || B == Metag::D0Ar6 || B == Metag::D1Re0 ||
+                B == Metag::D1Ar5;
+
+    SmallVector<MachineInstr *, 4> Uses;
+    bool OK = true, Ended = false;
+    for (MachineBasicBlock::iterator J = It; J != MBB.end(); ++J) {
+      if (J->isDebugInstr())
+        continue;
+      if (reads(*J, T)) {
+        int64_t Size = accessSize(*J);
+        // t only as the base, never as the stored value.
+        if (!Size || !J->getOperand(1).isReg() ||
+            J->getOperand(1).getReg() != T || !J->getOperand(2).isImm() ||
+            (J->mayStore() && J->getOperand(0).getReg() == T)) {
+          OK = false;
+          break;
+        }
+        int64_t Off = C + J->getOperand(2).getImm(), Lim = Long ? 2048 : 32;
+        if (Off % Size != 0 || Off < -Lim * Size || Off >= Lim * Size) {
+          OK = false;
+          break;
+        }
+        Uses.push_back(&*J);
+      }
+      if (writes(*J, T)) {
+        Ended = true;
+        break;
+      }
+      if (writes(*J, B)) {
+        // Later reads of t could not be folded.
+        OK = deadAfter(MBB, std::next(J), T);
+        Ended = true;
+        break;
+      }
+    }
+    if (!OK || Uses.empty())
+      continue;
+    if (!Ended)
+      for (const MachineBasicBlock *Succ : MBB.successors())
+        if (Succ->isLiveIn(T))
+          OK = false;
+    if (!OK)
+      continue;
+
+    // b is now read up to the last access: no kill before that.
+    for (MachineBasicBlock::iterator J = It;; ++J) {
+      for (MachineOperand &MO : J->operands())
+        if (MO.isReg() && MO.getReg() == B && MO.isUse())
+          MO.setIsKill(false);
+      if (&*J == Uses.back())
+        break;
+    }
+    for (MachineInstr *U : Uses) {
+      U->getOperand(1).setReg(B);
+      U->getOperand(1).setIsKill(false);
+      U->getOperand(2).setImm(C + U->getOperand(2).getImm());
+    }
+    Add.eraseFromParent();
+    Changed = true;
+  }
+  return Changed;
+}
+
+//===----------------------------------------------------------------------===//
 // 3. Destinations in the D1 unit
 //===----------------------------------------------------------------------===//
 
@@ -706,6 +823,9 @@ bool MetagPeephole::runOnMachineFunction(MachineFunction &MF) {
   if (EnableCondMove)
     for (MachineBasicBlock &MBB : MF)
       Changed |= foldConditionalValues(MBB);
+  if (EnableOffsets)
+    for (MachineBasicBlock &MBB : MF)
+      Changed |= foldOffsets(MBB);
   if (EnableRetarget)
     for (MachineBasicBlock &MBB : MF)
       Changed |= retargetCopies(MBB);

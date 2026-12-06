@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -148,6 +149,52 @@ bool MetagRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                                                /*isKill=*/true);
   MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
   return false;
+}
+
+// A pointer with an access beyond the reach of the general 6-bit offset
+// (an ADD of a constant whose result is only the base of loads and stores)
+// prefers D0Ar6, D1Ar5, D0Re0 or D1Re0, from which the offset field is 12
+// bits: the late peephole pass then puts the constant into the access.
+bool MetagRegisterInfo::getRegAllocationHints(
+    Register VirtReg, ArrayRef<MCPhysReg> Order,
+    SmallVectorImpl<MCPhysReg> &Hints, const MachineFunction &MF,
+    const VirtRegMap *VRM, const LiveRegMatrix *Matrix) const {
+  bool Hard = TargetRegisterInfo::getRegAllocationHints(VirtReg, Order, Hints,
+                                                        MF, VRM, Matrix);
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  bool Far = false;
+  for (const MachineInstr &Add : MRI.use_nodbg_instructions(VirtReg)) {
+    unsigned Op = Add.getOpcode();
+    if ((Op != Metag::ADDri8 && Op != Metag::SUBri8) ||
+        Add.getOperand(1).getReg() != VirtReg || !Add.getOperand(2).isImm() ||
+        !Add.getOperand(0).getReg().isVirtual())
+      continue;
+    Register T = Add.getOperand(0).getReg();
+    int64_t C = Add.getOperand(2).getImm();
+    if (Op == Metag::SUBri8)
+      C = -C;
+    bool AllAccesses = !MRI.use_nodbg_empty(T);
+    for (const MachineInstr &U : MRI.use_nodbg_instructions(T)) {
+      bool Access = U.mayLoadOrStore() && U.getNumOperands() == 3 &&
+                    U.getOperand(1).isReg() && U.getOperand(1).getReg() == T &&
+                    U.getOperand(2).isImm() &&
+                    !(U.mayStore() && U.getOperand(0).getReg() == T);
+      if (!Access) {
+        AllAccesses = false;
+        break;
+      }
+    }
+    if (AllAccesses && (C < -128 || C >= 128)) {
+      Far = true;
+      break;
+    }
+  }
+  if (Far)
+    for (MCPhysReg R : {Metag::D0Ar6, Metag::D1Ar5, Metag::D0Re0, Metag::D1Re0})
+      if (is_contained(Order, R) && !is_contained(Hints, R) &&
+          !MRI.isReserved(R))
+        Hints.push_back(R);
+  return Hard;
 }
 
 Register MetagRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
